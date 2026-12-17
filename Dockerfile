@@ -369,8 +369,12 @@ ENTRYPOINT [ "/run.sh" ]
 # libraries, or network downloads are included.
 FROM distroless-base AS final-distroless
 
-LABEL maintainer="Grafana Labs <hello@grafana.com>"
+LABEL maintainer="msiipt"
 LABEL org.opencontainers.image.source="https://github.com/grafana/grafana"
+LABEL org.opencontainers.image.vendor="msiipt"
+LABEL org.opencontainers.image.version="13.4.0"
+LABEL org.opencontainers.image.revision="4382f47d9e675888cc1d547a3c6dd559b255a358"
+LABEL org.opencontainers.image.description="Grafana OSS 13.4.0 rebuilt with Go 1.27.5 and golang.org/x/net v0.64.0, bundled plugins rebuilt with patched dependencies, internet-facing features disabled for internal networks. Not an official Grafana Labs image."
 
 ARG GF_UID="472"
 ARG GF_GID="0"
@@ -382,6 +386,48 @@ ENV PATH="/usr/share/grafana/bin:$PATH" \
   GF_PATHS_LOGS="/var/log/grafana" \
   GF_PATHS_PLUGINS="/var/lib/grafana/plugins" \
   GF_PATHS_PROVISIONING="/etc/grafana/provisioning"
+
+# These bundled plugins are rebuilt from source with patched dependencies, which drops
+# Grafana Labs' signature; without this allow-list Grafana refuses to load them.
+ENV GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS="prometheus,grafana-postgresql-datasource,influxdb,mysql,marcusolsson-csv-datasource,frser-sqlite-datasource,redis-datasource"
+
+# Built for internal networks without internet access, so every feature that contacts the internet
+# on its own is off: plugin installs from grafana.com at startup (21 plugins by default, including
+# ones deliberately left out of this image), Grafana and plugin update checks, usage stats,
+# signing-key and avatar downloads, the news feed, external snapshots and Cloud migration.
+# grafana.com points at a closed local port (grafana_net.url takes precedence over grafana_com.url),
+# so on-demand calls with no switch of their own, such as the plugin catalog, fail at once instead
+# of waiting on network timeouts.
+ENV GF_PLUGINS_PREINSTALL_DISABLED="true" \
+  GF_PLUGINS_PLUGIN_ADMIN_ENABLED="false" \
+  GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED="true" \
+  GF_ANALYTICS_REPORTING_ENABLED="false" \
+  GF_ANALYTICS_CHECK_FOR_UPDATES="false" \
+  GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES="false" \
+  GF_ANALYTICS_FEEDBACK_LINKS_ENABLED="false" \
+  GF_NEWS_NEWS_FEED_ENABLED="false" \
+  GF_SECURITY_DISABLE_GRAVATAR="true" \
+  GF_SNAPSHOTS_EXTERNAL_ENABLED="false" \
+  GF_CLOUD_MIGRATION_ENABLED="false" \
+  GF_GRAFANA_NET_URL="http://127.0.0.1:1" \
+  GF_GRAFANA_COM_URL="http://127.0.0.1:1" \
+  GF_GRAFANA_COM_API_URL="http://127.0.0.1:1/api"
+
+# The browser side of the same rule: Grafana's default Content Security Policy minus its external
+# hosts (grafana.com, *.cartocdn.com and img-src *), so Grafana pages cannot make users' browsers
+# fetch from the internet. Geomap base tiles and images on external URLs are blocked as a result;
+# to allow an internal host, override the template with that host added to img-src or connect-src.
+# The help menu only links to grafana.com. Shared dashboards serve dashboards without a login;
+# set GF_PUBLIC_DASHBOARDS_ENABLED=true to allow them, for example for a wall display.
+ENV GF_SECURITY_CONTENT_SECURITY_POLICY="true" \
+  GF_SECURITY_CONTENT_SECURITY_POLICY_TEMPLATE="script-src 'self' 'unsafe-eval' 'unsafe-inline' 'strict-dynamic' \$NONCE;object-src 'none';font-src 'self';style-src 'self' 'unsafe-inline' blob:;img-src 'self' data: blob:;base-uri 'self';connect-src 'self' ws://\$ROOT_PATH wss://\$ROOT_PATH;manifest-src 'self';media-src 'none';form-action 'self' \$FORM_ACTION_ADDITIONAL_HOSTS;" \
+  GF_HELP_ENABLED="false" \
+  GF_PUBLIC_DASHBOARDS_ENABLED="false"
+
+# SQLite on local disk: WAL lets dashboard reads proceed while Grafana writes, and query retries
+# absorb the brief "database is locked" contention that remains.
+ENV GF_DATABASE_WAL="true" \
+  GF_DATABASE_QUERY_RETRIES="3"
 
 WORKDIR $GF_PATHS_HOME
 

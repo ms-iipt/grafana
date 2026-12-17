@@ -1,0 +1,53 @@
+# Grafana 12.2.9 — rootless podman / RHEL 8.10
+# Access:   http://<server-ip>:8080   (initial login admin / admin)
+# Run:      podman compose up -d   |   logs: podman logs -f grafana   |   stop: podman compose down
+# External: rootless port is a plain user-space listener → firewalld must allow it:
+#           sudo firewall-cmd --permanent --add-port=8080/tcp && sudo firewall-cmd --reload
+# Reboot survival: loginctl enable-linger "$(id -un)"; systemctl --user enable podman-restart.service
+# Data:     named volume, not ./data — Grafana runs as UID 472, so a rootless bind mount is not writable;
+#           podman chowns + SELinux-labels a named volume automatically.
+#           backup: podman volume export grafana_grafana-data -o grafana-data.tar
+# Image:    air-gapped server can't pull from docker.io → carry it in (x86_64 server: use --platform linux/amd64 on an ARM Mac)
+#           (internet PC) podman pull --platform linux/amd64 docker.io/grafana/grafana:12.2.9 && podman save -o grafana-12.2.9.tar docker.io/grafana/grafana:12.2.9
+#           (server)      podman load -i grafana-12.2.9.tar
+
+services:
+  grafana:
+    image: docker.io/grafana/grafana:12.2.9 # fully qualified (RHEL short-name resolution)
+    container_name: grafana
+    restart: always
+    ports:
+      - "0.0.0.0:8080:3000" # all interfaces → reachable by IP from other hosts (Grafana listens on 3000 inside)
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin # applied only on first start (empty volume); change later in the UI
+      # GF_SERVER_ROOT_URL: http://192.168.0.10:8080/ # not needed for UI access; set if alert/email links must use the server IP
+      # --- Air-gapped: stop every call to grafana.com and other external services ---
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"           # default downloads 4 Drilldown app plugins from grafana.com at startup
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"         # no plugin install/update from the UI catalog
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true" # use the built-in plugin-signature key instead of fetching it every 10 days
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"          # Grafana version check (grafana.com)
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"   # plugin version check (grafana.com)
+      GF_ANALYTICS_REPORTING_ENABLED: "false"          # usage stats every 24h (stats.grafana.org)
+      GF_NEWS_NEWS_FEED_ENABLED: "false"               # news drawer RSS (grafana.com)
+      GF_SECURITY_DISABLE_GRAVATAR: "true"             # user avatars (gravatar.com)
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"           # hide "Publish to snapshots.raintank.io" (keeps dashboard data inside)
+      GF_GRAFANA_COM_API_URL: "http://127.0.0.1:9/api" # closed local port: plugin catalog/logos and dashboard import (/api/gnet proxy) fail instantly instead of calling grafana.com
+      # --- Internal network only: hide UI that only points outside ---
+      GF_ANALYTICS_FEEDBACK_LINKS_ENABLED: "false"     # "Give feedback" links to Grafana Labs survey forms
+      GF_HELP_ENABLED: "false"                         # top-bar "?" menu = grafana.com Documentation/Support/Community links (keyboard shortcuts still open with the ? key)
+      GF_PUBLIC_DASHBOARDS_ENABLED: "false"            # "Share externally" (login-free dashboard links); delete this line if no-login sharing is wanted (e.g. wall TV)
+      # Already off by default, nothing to set: Google Analytics/GTM, Rudderstack, App Insights, frontend log shipping (Faro),
+      #   secret scanning (secret-scanning.grafana.net), GitHub/Google/grafana.com OAuth login.
+      # Cannot be set by env var: Administration > "Migrate to Grafana Cloud" (feature toggle onPremToCloudMigrations, on by default).
+      #   It contacts Grafana Cloud only when an admin starts a migration with a cloud token; hiding it needs [feature_toggles] in a mounted grafana.ini.
+      # Browser side: Grafana's default CSP minus external hosts (connect-src drops grafana.com, img-src * → 'self').
+      # Blocks the home dashboard's news panel (grafana.com/blog/news.xml) and Geomap basemap tiles (cartocdn) in users' browsers.
+      # If a panel must load images or call APIs on an internal host, add that host to img-src / connect-src. ($$ = literal $)
+      GF_SECURITY_CONTENT_SECURITY_POLICY: "true"
+      GF_SECURITY_CONTENT_SECURITY_POLICY_TEMPLATE: "script-src 'self' 'unsafe-eval' 'unsafe-inline' 'strict-dynamic' $$NONCE;object-src 'none';font-src 'self';style-src 'self' 'unsafe-inline' blob:;img-src 'self' data: blob:;base-uri 'self';connect-src 'self' ws://$$ROOT_PATH wss://$$ROOT_PATH;manifest-src 'self';media-src 'none';form-action 'self';"
+    volumes:
+      - grafana-data:/var/lib/grafana
+
+volumes:
+  grafana-data:

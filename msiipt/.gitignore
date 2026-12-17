@@ -1,0 +1,2 @@
+# The repository ignores *.patch; the ones here are build inputs.
+!*.patch
