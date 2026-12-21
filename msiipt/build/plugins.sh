@@ -18,7 +18,9 @@ OUT="${1:-$ROOT/data/plugins-bundled}"
 WORK="${WORK:-${TMPDIR:-/tmp}/msiipt-work/plugins}"
 GRAFANA_VERSION="${GRAFANA_VERSION:-13.4.0}"
 MANIFEST="$ROOT/msiipt/plugins.tsv"
-export GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.5}" GOWORK=off
+# -trimpath keeps this machine's paths, and the user name in them, out of the binaries; the plugin
+# SDK's build step does not set it.
+export GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.5}" GOWORK=off GOFLAGS="${GOFLAGS:+$GOFLAGS }-trimpath"
 
 rm -rf "${WORK:?}"
 mkdir -p "$WORK/official" "$WORK/src"

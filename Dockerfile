@@ -125,7 +125,9 @@ ARG GRAFANA_TGZ="grafana-latest.linux-x64-musl.tar.gz"
 COPY ${GRAFANA_TGZ} /tmp/grafana.tar.gz
 
 # add -v to make tar print every file it extracts
-RUN tar x -z -f /tmp/grafana.tar.gz --strip-components=1
+# --no-same-owner: a tarball made on a workstation records its owner (501:20 on macOS), which
+# root would otherwise restore into the image.
+RUN tar x -z -f /tmp/grafana.tar.gz --strip-components=1 --no-same-owner
 
 RUN test -s public/build/assets-manifest.json && \
   mkdir -p dist data/plugins-bundled && mv public dist/frontend

@@ -3,7 +3,7 @@
 # the running version and a new build. Plugins only the old image has are the ones an upgrade loses.
 # Usage: plugin-diff.sh [old image] [new image]
 OLD="${1:-docker.io/grafana/grafana:12.2.9}"
-NEW="${2:-docker.io/msiipt/grafana:13.4.0-p1}"
+NEW="${2:-docker.io/msiipt/grafana:13.4.0-p2}"
 SP="${WORK:-${TMPDIR:-/tmp}/msiipt-work/test}"
 mkdir -p "$SP"
 P="${PODMAN:-$(command -v podman || echo /opt/podman/bin/podman)}"

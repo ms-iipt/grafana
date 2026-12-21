@@ -31,7 +31,8 @@ wait_healthy() {
     h=$(curl -fsS --max-time 3 "$BASE/api/health" 2>/dev/null) && { echo "$h"; return 0; }
     sleep 3
   done
-  $P logs --tail 30 grafana 2>&1 | sed 's/^/  LOG /'; return 1
+  # stderr: the caller captures stdout, which would swallow the log.
+  $P logs --tail 30 grafana 2>&1 | sed 's/^/  LOG /' >&2; return 1
 }
 
 $P rm -f grafana >/dev/null 2>&1; $P network rm -f grafana_default >/dev/null 2>&1; $P volume rm -f "$VOL" >/dev/null 2>&1
