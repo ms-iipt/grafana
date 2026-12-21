@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Builds docker.io/msiipt/grafana the way 13.4.0-p2 was built. Steps, in order:
+# Builds docker.io/msiipt/grafana the way 13.4.0-fix was built. Steps, in order:
 #   backend   Go binary for linux/amd64                      -> bin/linux/amd64/grafana
 #   frontend  frontend bundle, built for the host CPU         -> dist/frontend
 #   plugins   bundled plugins from msiipt/plugins.tsv         -> data/plugins-bundled
 #   targz     release tarball of the three above              -> dist/grafana_<VERSION>_local_linux_amd64.tar.gz
-#   image     final-distroless image, tagged <VERSION> and <VERSION>-<PATCH>
+#   image     final-distroless image, tagged <VERSION>-<PATCH> (13.4.0-fix)
 #   export    image file for the air-gapped server, after two gates: none of this machine's paths in
 #             the image, and Trivy CRITICAL/HIGH/secrets at 0
 #                                                             -> dist/msiipt-grafana-<VERSION>-<PATCH>/
 # Usage: msiipt/build/build.sh [step ...]   (no steps runs all of them)
-# Example for the next patch build: PATCH=p3 msiipt/build/build.sh image export
+# Example for a second fix build of the same version: PATCH=fix2 msiipt/build/build.sh image export
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
 VERSION="${VERSION:-13.4.0}"
-PATCH="${PATCH:-p2}"
+PATCH="${PATCH:-fix}"
 # Upstream release commit the build is based on: embedded as the version's commit, and the source of
 # SOURCE_DATE_EPOCH. Keep the Dockerfile's org.opencontainers.image.version/revision labels in step.
 RELEASE_COMMIT="${RELEASE_COMMIT:-4382f47d9e675888cc1d547a3c6dd559b255a358}"
@@ -56,7 +56,7 @@ image() {
   "$P" build --platform linux/amd64 --skip-unused-stages=true \
     --build-arg GRAFANA_TGZ="$TGZ" --build-arg GO_SRC=tgz-builder --build-arg JS_SRC=tgz-builder \
     --build-arg SOURCE_DATE_EPOCH="$(git log -1 --format=%ct "$RELEASE_COMMIT")" --build-arg SLIM=false \
-    --target final-distroless --tag "$IMAGE:$VERSION" --tag "$IMAGE:$VERSION-$PATCH" -f Dockerfile .
+    --target final-distroless --tag "$IMAGE:$VERSION-$PATCH" -f Dockerfile .
 }
 
 export_image() {

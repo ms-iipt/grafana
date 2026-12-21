@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # PostgreSQL is the only datasource in use: run the rebuilt PostgreSQL plugin against a real
-# PostgreSQL server across the 12.2.9 → 13.4.0-pN upgrade, on an internal network with no internet.
-# Usage: e2e-postgres.sh [new image, default docker.io/msiipt/grafana:13.4.0-p2]
+# PostgreSQL server across the 12.2.9 → 13.4.0-fix upgrade, on an internal network with no internet.
+# Usage: e2e-postgres.sh [new image, default docker.io/msiipt/grafana:13.4.0-fix]
 set -uo pipefail
 P="${PODMAN:-$(command -v podman || echo /opt/podman/bin/podman)}"
 OLD=docker.io/grafana/grafana:12.2.9
-NEW="${1:-docker.io/msiipt/grafana:13.4.0-p2}"
+NEW="${1:-docker.io/msiipt/grafana:13.4.0-fix}"
 NL="${NEW##*:}"
 PGIMG=docker.io/library/postgres:17-alpine
 NET=gf-pg-net

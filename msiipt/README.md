@@ -1,6 +1,6 @@
 # msiipt/grafana 빌드 자료
 
-`docker.io/msiipt/grafana:13.4.0-p2`를 다시 만들고 검증하는 데 필요한 것을 모아 둔 폴더입니다. Grafana Labs 공식 이미지가 아닙니다.
+`docker.io/msiipt/grafana:13.4.0-fix`를 다시 만들고 검증하는 데 필요한 것을 모아 둔 폴더입니다. Grafana Labs 공식 이미지가 아닙니다.
 
 이미지 구성:
 
@@ -15,7 +15,7 @@
 | 태그 | 상태 | 내용 |
 | --- | --- | --- |
 | `13.4.0-p1` | 폐기, 배포·push 안 함 | 다시 빌드한 플러그인 바이너리 7개에 빌드 PC의 홈 경로(사용자 이름)가 들어 있었습니다(`-trimpath` 누락). 파일 5,462개의 소유자도 macOS 사용자 번호(501)였습니다. |
-| `13.4.0-p2` | 현재 | p1과 같은 소스·버전입니다. 플러그인 7개를 `-trimpath`로 다시 빌드하고, 501이던 파일 소유자를 root로 바꿨습니다. 반출 단계에 빌드 PC 정보 검사를 추가했습니다. |
+| `13.4.0-fix` | 현재, Docker Hub에 올림 | 빌드할 때 이름은 `13.4.0-p2`였습니다. p1과 같은 소스·버전입니다. 플러그인 7개를 `-trimpath`로 다시 빌드하고, 501이던 파일 소유자를 root로 바꿨습니다. 반출 단계에 빌드 PC 정보 검사를 추가했습니다. |
 
 ## 구성
 
@@ -55,15 +55,15 @@ Trivy DB는 약 150 MiB입니다. 이 네트워크에서는 HTTP/2로 받으면 
 GODEBUG=http2client=0 trivy image --download-db-only --timeout 45m
 ```
 
-다음 패치 빌드(p3) 순서:
+같은 버전을 다시 고쳐 빌드하는 순서(예: `13.4.0-fix2`):
 
 1. 의존성 수정
 2. 해당 단계 재빌드
 3. 아래 테스트 실행
-4. `PATCH=p3 msiipt/build/build.sh image export`
-5. `deploy/docker-compose.yml`의 image 줄을 `13.4.0-p3`으로 변경
+4. `PATCH=fix2 msiipt/build/build.sh image export`
+5. `deploy/docker-compose.yml`의 image 줄을 `13.4.0-fix2`로 변경
 
-`-p1`, `-p2` 태그는 한 번 붙이면 다른 빌드로 옮기지 않습니다. `13.4.0` 태그만 최신 빌드로 옮깁니다.
+태그 이름은 `<버전>-fix`입니다(다음 Grafana 버전이면 `13.4.1-fix`). Docker Hub에 올린 태그는 다른 빌드로 덮어쓰지 않습니다. 같은 버전을 다시 빌드하면 `-fix2`처럼 새 이름을 붙입니다.
 
 플러그인 추가·제거:
 
@@ -90,11 +90,11 @@ amd64로 받는 것은 검사 대상 이미지와 `grafana/grafana:12.2.9` 둘�
 podman pull --platform linux/amd64 docker.io/grafana/grafana:12.2.9
 ```
 
-| 스크립트 | 확인 내용 | 13.4.0-p2 결과 |
+| 스크립트 | 확인 내용 | 13.4.0-fix 결과 |
 | --- | --- | --- |
 | `test/e2e-airgap.sh <이미지>` | 인터넷이 없는 네트워크에서 기동해 외부로 나가는 DNS·패킷을 감시, 플러그인 19개 로드·서명, 데이터소스 백엔드, 설정·CSP·메뉴 | 50/50, 외부 패킷 0 |
 | `test/e2e-compose.sh` | 서버와 같은 방식(`podman compose`): 12.2.9 compose → 백업 → 새 compose로 업그레이드 → 데이터 확인 → 브라우저 CSP 확인 → 롤백 | 32/33 (아래 참고) |
-| `test/e2e-postgres.sh [이미지]` | 실제 PostgreSQL 17로 12.2.9 → 13.4.0-p2: 12.2.9가 저장한 비밀번호로 연결, 쿼리, 알림 | 12/12 |
+| `test/e2e-postgres.sh [이미지]` | 실제 PostgreSQL 17로 12.2.9 → 13.4.0-fix: 12.2.9가 저장한 비밀번호로 연결, 쿼리, 알림 | 12/12 |
 | `test/plugin-diff.sh [이전] [새]` | 두 이미지가 오프라인에서 로드하는 플러그인 비교(업그레이드 시 사라지는 플러그인 확인) | — |
 
 `e2e-compose.sh`의 실패 1건은 Flow 패널이 설정 전 기본 예제를 GitHub에서 받으려다 CSP에 막힌 것입니다. 의도된 동작입니다.
