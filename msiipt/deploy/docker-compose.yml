@@ -13,7 +13,7 @@
 # without external hosts, and hides the help menu and Shared dashboards. To list the baked values:
 #   podman image inspect docker.io/msiipt/grafana:13.4.0-fix --format '{{range .Config.Env}}{{println .}}{{end}}'
 # Anything under environment: overrides the image, e.g.
-#   GF_SERVER_ROOT_URL: http://192.168.0.10:8080/   # if alert/email links must use the server IP
+#   GF_SERVER_ROOT_URL: http://<server-ip>:8080/   # if alert/email links must use the server IP
 #   GF_PUBLIC_DASHBOARDS_ENABLED: "true"            # allow login-free dashboard links (e.g. wall TV)
 #
 # Upgrade from 12.2.9 (one-way: 13.x migrates the database on first start, so back up first):

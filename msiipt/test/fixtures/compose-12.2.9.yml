@@ -21,7 +21,7 @@ services:
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: admin # applied only on first start (empty volume); change later in the UI
-      # GF_SERVER_ROOT_URL: http://192.168.0.10:8080/ # not needed for UI access; set if alert/email links must use the server IP
+      # GF_SERVER_ROOT_URL: http://<server-ip>:8080/ # not needed for UI access; set if alert/email links must use the server IP
       # --- Air-gapped: stop every call to grafana.com and other external services ---
       GF_PLUGINS_PREINSTALL_DISABLED: "true"           # default downloads 4 Drilldown app plugins from grafana.com at startup
       GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"         # no plugin install/update from the UI catalog
