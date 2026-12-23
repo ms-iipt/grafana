@@ -1,0 +1,5 @@
+# Test only: publish on loopback so the throwaway admin/admin instance is not reachable from the LAN.
+services:
+  grafana:
+    ports: !override
+      - "127.0.0.1:18080:3000"
