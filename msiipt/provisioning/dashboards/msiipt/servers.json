@@ -1,0 +1,1588 @@
+{
+  "uid": "server-monitoring",
+  "title": "서버 모니터링",
+  "description": "일별 테이블(history_날짜)에 저장된 서버 지표를 보여 줍니다. 서버와 지표(mkey)는 위쪽에서 선택합니다.",
+  "tags": [
+    "서버",
+    "모니터링"
+  ],
+  "schemaVersion": 42,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "timezone": "browser",
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "link",
+      "title": "설정 방법",
+      "tooltip": "",
+      "icon": "question",
+      "url": "/d/${__dashboard.uid}?viewPanel=13",
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "asDropdown": false,
+      "tags": []
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "postgres",
+        "label": "PostgreSQL",
+        "type": "datasource",
+        "query": "grafana-postgresql-datasource",
+        "refresh": 1,
+        "regex": "",
+        "multi": false,
+        "includeAll": false,
+        "current": {},
+        "options": [],
+        "hide": 0
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "SELECT coalesce(to_regclass(first_day)::text, to_regclass(last_day)::text, '(SELECT NULL::timestamp AS create_date, NULL::text AS host_name, NULL::text AS mkey, NULL::numeric AS value WHERE false) AS none')\nFROM (SELECT\n  'history_' || to_char(to_timestamp($__unixEpochTo()) AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD') AS last_day,\n  'history_' || to_char(to_timestamp(GREATEST($__unixEpochFrom(), $__unixEpochTo() - 86400)) AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD') AS first_day) d",
+        "refresh": 2,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "tbl_yest",
+        "label": "",
+        "type": "query",
+        "query": "SELECT coalesce(to_regclass(first_day)::text, to_regclass(last_day)::text, '(SELECT NULL::timestamp AS create_date, NULL::text AS host_name, NULL::text AS mkey, NULL::numeric AS value WHERE false) AS none')\nFROM (SELECT\n  'history_' || to_char(to_timestamp($__unixEpochTo()) AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD') AS last_day,\n  'history_' || to_char(to_timestamp(GREATEST($__unixEpochFrom(), $__unixEpochTo() - 86400)) AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD') AS first_day) d",
+        "description": "",
+        "hide": 2,
+        "options": [],
+        "current": {},
+        "skipUrlSync": true,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "SELECT coalesce(to_regclass(last_day)::text, to_regclass(first_day)::text, '(SELECT NULL::timestamp AS create_date, NULL::text AS host_name, NULL::text AS mkey, NULL::numeric AS value WHERE false) AS none')\nFROM (SELECT\n  'history_' || to_char(to_timestamp($__unixEpochTo()) AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD') AS last_day,\n  'history_' || to_char(to_timestamp(GREATEST($__unixEpochFrom(), $__unixEpochTo() - 86400)) AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD') AS first_day) d",
+        "refresh": 2,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "tbl",
+        "label": "",
+        "type": "query",
+        "query": "SELECT coalesce(to_regclass(last_day)::text, to_regclass(first_day)::text, '(SELECT NULL::timestamp AS create_date, NULL::text AS host_name, NULL::text AS mkey, NULL::numeric AS value WHERE false) AS none')\nFROM (SELECT\n  'history_' || to_char(to_timestamp($__unixEpochTo()) AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD') AS last_day,\n  'history_' || to_char(to_timestamp(GREATEST($__unixEpochFrom(), $__unixEpochTo() - 86400)) AT TIME ZONE 'Asia/Seoul', 'YYYYMMDD') AS first_day) d",
+        "description": "",
+        "hide": 2,
+        "options": [],
+        "current": {},
+        "skipUrlSync": true,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "search",
+        "label": "서버 검색",
+        "type": "textbox",
+        "query": "",
+        "description": "서버 이름의 일부를 입력하세요. 여러 개는 쉼표로 구분하고, 제외할 이름은 앞에 -를 붙입니다. 예: web, was, -dev. 비워 두면 전체 서버를 표시합니다(최대 300대).",
+        "hide": 0,
+        "options": [],
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "WITH RECURSIVE h AS (\n  SELECT (SELECT min(host_name) FROM (SELECT host_name, mkey FROM $tbl UNION ALL SELECT host_name, mkey FROM $tbl_yest) t)::text AS host_name\n  UNION ALL\n  SELECT (SELECT min(t.host_name) FROM (SELECT host_name, mkey FROM $tbl UNION ALL SELECT host_name, mkey FROM $tbl_yest) t WHERE t.host_name > h.host_name)::text FROM h WHERE h.host_name IS NOT NULL\n), words AS (\n  SELECT word LIKE '-%' AS leave_out, '%' || replace(replace(ltrim(word, '-'), '_', '\\_'), '*', '%') || '%' AS pattern\n  FROM regexp_split_to_table(${search:sqlstring}, '[ ,|]+') AS word WHERE ltrim(word, '-') <> ''\n), found AS (\n  SELECT host_name, row_number() OVER (ORDER BY host_name) AS n, count(*) OVER () AS total FROM h\n  WHERE host_name IS NOT NULL\n    AND (NOT EXISTS (SELECT 1 FROM words WHERE NOT leave_out) OR host_name ILIKE ANY (ARRAY(SELECT pattern FROM words WHERE NOT leave_out)))\n    AND NOT host_name ILIKE ANY (ARRAY(SELECT pattern FROM words WHERE leave_out))\n)\nSELECT host_name FROM found WHERE n <= 300\nUNION ALL\nSELECT '(' || total - 300 || '대가 더 있습니다)' FROM found WHERE n = 300 + 1\nUNION ALL\nSELECT CASE WHEN '$tbl' LIKE '(%' THEN '(이 기간의 history_날짜 테이블이 없습니다)' ELSE '(검색된 서버가 없습니다)' END\nWHERE NOT EXISTS (SELECT 1 FROM found)",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "hosts",
+        "label": "서버",
+        "type": "query",
+        "query": "WITH RECURSIVE h AS (\n  SELECT (SELECT min(host_name) FROM (SELECT host_name, mkey FROM $tbl UNION ALL SELECT host_name, mkey FROM $tbl_yest) t)::text AS host_name\n  UNION ALL\n  SELECT (SELECT min(t.host_name) FROM (SELECT host_name, mkey FROM $tbl UNION ALL SELECT host_name, mkey FROM $tbl_yest) t WHERE t.host_name > h.host_name)::text FROM h WHERE h.host_name IS NOT NULL\n), words AS (\n  SELECT word LIKE '-%' AS leave_out, '%' || replace(replace(ltrim(word, '-'), '_', '\\_'), '*', '%') || '%' AS pattern\n  FROM regexp_split_to_table(${search:sqlstring}, '[ ,|]+') AS word WHERE ltrim(word, '-') <> ''\n), found AS (\n  SELECT host_name, row_number() OVER (ORDER BY host_name) AS n, count(*) OVER () AS total FROM h\n  WHERE host_name IS NOT NULL\n    AND (NOT EXISTS (SELECT 1 FROM words WHERE NOT leave_out) OR host_name ILIKE ANY (ARRAY(SELECT pattern FROM words WHERE NOT leave_out)))\n    AND NOT host_name ILIKE ANY (ARRAY(SELECT pattern FROM words WHERE leave_out))\n)\nSELECT host_name FROM found WHERE n <= 300\nUNION ALL\nSELECT '(' || total - 300 || '대가 더 있습니다)' FROM found WHERE n = 300 + 1\nUNION ALL\nSELECT CASE WHEN '$tbl' LIKE '(%' THEN '(이 기간의 history_날짜 테이블이 없습니다)' ELSE '(검색된 서버가 없습니다)' END\nWHERE NOT EXISTS (SELECT 1 FROM found)",
+        "description": "",
+        "hide": 0,
+        "options": [],
+        "current": {
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "multi": true,
+        "includeAll": true
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "WITH RECURSIVE k AS (  -- 고른 서버들이 가진 mkey 목록\n  SELECT host_name, ''::text AS mkey FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name)\n  UNION ALL\n  SELECT k.host_name, (SELECT min(t.mkey) FROM (SELECT host_name, mkey FROM $tbl UNION ALL SELECT host_name, mkey FROM $tbl_yest) t WHERE t.host_name = k.host_name AND t.mkey > k.mkey)::text FROM k WHERE k.mkey IS NOT NULL\n), found AS (\n  SELECT mkey FROM k WHERE mkey <> ''\n  UNION SELECT unnest(ARRAY['System#CPU Usage#CPU##', 'System#Memory Usage#Memory##', 'System#Filesystem Usage#Filesystem#/proj#', 'System#Disk I/O Busy#Disk##', 'System#Process Count#Process##'])\n)\nSELECT mkey AS __value, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS __text\nFROM found, LATERAL string_to_array(mkey, '#') AS s(p)\nORDER BY p[1] <> 'System', 2",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "mkey",
+        "label": "지표",
+        "type": "query",
+        "query": "WITH RECURSIVE k AS (  -- 고른 서버들이 가진 mkey 목록\n  SELECT host_name, ''::text AS mkey FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name)\n  UNION ALL\n  SELECT k.host_name, (SELECT min(t.mkey) FROM (SELECT host_name, mkey FROM $tbl UNION ALL SELECT host_name, mkey FROM $tbl_yest) t WHERE t.host_name = k.host_name AND t.mkey > k.mkey)::text FROM k WHERE k.mkey IS NOT NULL\n), found AS (\n  SELECT mkey FROM k WHERE mkey <> ''\n  UNION SELECT unnest(ARRAY['System#CPU Usage#CPU##', 'System#Memory Usage#Memory##', 'System#Filesystem Usage#Filesystem#/proj#', 'System#Disk I/O Busy#Disk##', 'System#Process Count#Process##'])\n)\nSELECT mkey AS __value, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS __text\nFROM found, LATERAL string_to_array(mkey, '#') AS s(p)\nORDER BY p[1] <> 'System', 2",
+        "description": "선택한 지표마다 타일, 표, 그래프가 추가됩니다. 목록에는 선택한 서버에서 수집되는 mkey가 표시됩니다.",
+        "hide": 0,
+        "options": [],
+        "current": {
+          "text": [
+            "CPU Usage",
+            "Memory Usage",
+            "Filesystem Usage (/proj)",
+            "Disk I/O Busy",
+            "Process Count"
+          ],
+          "value": [
+            "System#CPU Usage#CPU##",
+            "System#Memory Usage#Memory##",
+            "System#Filesystem Usage#Filesystem#/proj#",
+            "System#Disk I/O Busy#Disk##",
+            "System#Process Count#Process##"
+          ]
+        },
+        "multi": true,
+        "includeAll": false
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "SELECT mkey AS __value, name AS __text FROM (WITH metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${mkey:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n) SELECT * FROM metrics) m ORDER BY pos",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "focus",
+        "label": "상세 지표",
+        "type": "query",
+        "query": "SELECT mkey AS __value, name AS __text FROM (WITH metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${mkey:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n) SELECT * FROM metrics) m ORDER BY pos",
+        "description": "맨 아래 '지표 상세'에 표시할 지표입니다.",
+        "hide": 0,
+        "options": [],
+        "current": {},
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "top",
+        "label": "그래프 표시",
+        "type": "custom",
+        "query": "상위 10대 : 10, 상위 20대 : 20, 상위 50대 : 50, 전체 서버 : 1000",
+        "description": "그래프마다 현재 값이 높은 서버를 몇 대까지 표시할지 선택합니다. 많이 표시할수록 DB 조회량이 늘어납니다. 요약, 서버 맵, 표에는 항상 전체 서버가 표시됩니다.",
+        "hide": 0,
+        "options": [],
+        "current": {
+          "text": "상위 10대",
+          "value": "10"
+        },
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "calc",
+        "label": "집계",
+        "type": "custom",
+        "query": "평균 : avg, 최고 : max, 최저 : min",
+        "description": "그래프의 한 지점에 여러 값이 있을 때 집계하는 방식입니다. 순간적인 Peak를 찾으려면 '최고'로 바꾸세요.",
+        "hide": 0,
+        "options": [],
+        "current": {
+          "text": "평균",
+          "value": "avg"
+        },
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "warn",
+        "label": "경고 기준",
+        "type": "custom",
+        "query": "70% : 70, 80% : 80, 90% : 90, 95% : 95",
+        "description": "퍼센트 지표가 이 값을 넘으면 빨간색으로 표시합니다.",
+        "hide": 0,
+        "options": [],
+        "current": {
+          "text": "80%",
+          "value": "80"
+        },
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "요약",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 4,
+        "h": 5
+      },
+      "description": "선택한 서버 수, 경고 기준을 넘은 서버 수, 10분 이상 값이 수집되지 않은 서버 수입니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${mkey:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${mkey:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n), grid AS (  -- 값이 없는 서버와 지표도 한 줄씩\n  SELECT h.host_name, m.pos, m.name, l.value, l.create_date, m.warns AND max(l.value) OVER (PARTITION BY m.pos) <= 100 AS warns\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN metrics m\n  LEFT JOIN latest l ON l.host_name = h.host_name AND l.mkey = m.mkey\n), seen AS (\n  SELECT host_name, max(CASE WHEN warns THEN value END) AS worst,\n    floor(extract(epoch FROM least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul' - max(create_date)) / 60)::numeric AS minutes\n  FROM grid GROUP BY host_name\n)\nSELECT count(*) AS \"서버\", count(*) FILTER (WHERE worst >= ${warn:sqlstring}::numeric) AS \"경고\", count(*) FILTER (WHERE minutes IS NULL OR minutes >= 10) AS \"값 없음\"\nFROM seen WHERE host_name NOT LIKE '(%'"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "-",
+          "unit": "none"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "경고"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "값 없음"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "orientation": "horizontal",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 14,
+          "valueSize": 26
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "지표별 최고 서버",
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 20,
+        "h": 5
+      },
+      "description": "선택한 서버 중 값이 가장 높은 서버와 그 추이입니다. 경고 기준을 넘으면 빨간색으로 바뀌고, 기준을 넘은 서버가 더 있으면 '외 2대'와 같이 표시됩니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${mkey:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${mkey:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n), top AS (  -- 지표마다 지금 가장 높은 서버\n  SELECT DISTINCT ON (mkey) mkey, host_name FROM latest ORDER BY mkey, value DESC, host_name\n)\nSELECT\n  $__timeGroupAlias(ts, $__interval, previous),  -- 빈 칸은 앞의 값으로. 작은 그래프는 빈 칸이 있으면 선을 잇지 못함\n  to_char(pos, 'FM000') AS metric,  -- 고른 순서대로 놓이게. 보이는 이름은 look 쿼리가 정함\n  (array_agg(value ORDER BY create_date DESC))[1] AS value\nFROM top JOIN metrics USING (mkey) CROSS JOIN LATERAL (\n  SELECT create_date, create_date AT TIME ZONE 'Asia/Seoul' AS ts, value\n  FROM (SELECT * FROM $tbl) t WHERE t.host_name = top.host_name AND t.mkey = top.mkey\n  UNION ALL\n  SELECT create_date, create_date AT TIME ZONE 'Asia/Seoul', value\n  FROM (SELECT * FROM $tbl_yest) t WHERE t.host_name = top.host_name AND t.mkey = top.mkey AND '$tbl_yest' <> '$tbl'\n) src\nWHERE create_date >= to_timestamp($__unixEpochFrom()) AT TIME ZONE 'Asia/Seoul'  -- 범위 시작\n  AND create_date >= to_timestamp($__unixEpochTo() - 86400) AT TIME ZONE 'Asia/Seoul'  -- 24h 상한\n  AND create_date <= to_timestamp($__unixEpochTo()) AT TIME ZONE 'Asia/Seoul'  -- 범위 끝\nGROUP BY 1, 2\nORDER BY 1, 2"
+        },
+        {
+          "refId": "look",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${mkey:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${mkey:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n), kinds AS (\n  SELECT m.mkey, m.pos, m.name, max(l.value) AS top, m.is_percent AND coalesce(max(l.value), 0) <= 100 AS is_percent, m.warns AND coalesce(max(l.value), 0) <= 100 AS warns\n  FROM metrics m LEFT JOIN latest l USING (mkey) GROUP BY m.mkey, m.pos, m.name, m.is_percent, m.warns\n)\nSELECT to_char(pos, 'FM000') AS \"이름\",\n  name || coalesce(' · ' || (SELECT (array_agg(host_name ORDER BY value DESC, host_name))[1] || coalesce(' 외 ' || nullif(greatest(count(*) FILTER (WHERE warns AND value >= ${warn:sqlstring}::numeric) - 1, 0), 0) || '대', '')\n    FROM latest l WHERE l.mkey = kinds.mkey), '') AS \"표시\",\n  CASE WHEN is_percent THEN 'percent' END AS unit, CASE WHEN is_percent THEN 1 END AS decimals,\n  CASE WHEN is_percent THEN 0 END AS min, CASE WHEN is_percent THEN 100 ELSE NULL END AS max, CASE WHEN warns THEN ${warn:sqlstring}::numeric END AS warn\nFROM kinds"
+        }
+      ],
+      "interval": "1m",
+      "maxDataPoints": 120,
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "look",
+            "applyTo": {
+              "id": "dynamic_field_name",
+              "options": "이름"
+            },
+            "mappings": [
+              {
+                "fieldName": "warn",
+                "handlerKey": "threshold1",
+                "handlerArguments": {
+                  "threshold": {
+                    "color": "red"
+                  }
+                }
+              },
+              {
+                "fieldName": "표시",
+                "handlerKey": "displayName"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "-"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "textMode": "value_and_name",
+        "orientation": "vertical",
+        "wideLayout": false,
+        "showPercentChange": false,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 30
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "volkovlabs-echarts-panel",
+      "title": "서버 맵",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 8
+      },
+      "description": "한 칸이 서버 1대이며 이름순으로 표시됩니다. 숫자와 색은 해당 서버의 퍼센트 지표 중 가장 높은 값입니다. 값이 높을수록 진해지고, 경고 기준을 넘으면 빨간색으로 바뀝니다. 주황색 테두리는 값이 수집되지 않는 서버입니다. 마우스를 올리면 전체 지표가 표시되고, 클릭하면 해당 서버만 볼 수 있습니다. 다시 클릭하면 원래대로 돌아갑니다.",
+      "options": {
+        "renderer": "canvas",
+        "map": "none",
+        "editorMode": "code",
+        "editor": {
+          "format": "none"
+        },
+        "themeEditor": {
+          "name": "default",
+          "config": "{}"
+        },
+        "getOption": "// 한 칸이 서버 1대입니다. 경고 기준이 있는 지표 중 가장 높은 값으로 색을 정합니다.\nconst { data, chart } = context.panel;\nconst { theme, locationService } = context.grafana;\nconst rows = (refId) => {\n  const frame = data.series.find((s) => s.refId === refId);\n  return frame ? Array.from({ length: frame.length }, (_, i) => Object.fromEntries(frame.fields.map((f) => [f.name, f.values[i]]))) : [];\n};\n\nconst metrics = new Map(rows('look').map((m) => [m['이름'], m]));\nconst servers = new Map();\nfor (const row of rows('A')) {\n  const server = servers.get(row['서버']) ?? { name: row['서버'], values: [], worst: null, limit: null, age: null, missing: false };\n  servers.set(server.name, server);\n  const value = row['값'];\n  const flagged = row['내용'] != null;\n  if (row['지표'] === '마지막 수집') {\n    Object.assign(server, { age: value, missing: flagged });\n    continue;\n  }\n  const { unit, warn } = metrics.get(row['지표']) ?? {};\n  server.values.push({ name: row['지표'], value, unit, flagged });\n  if (warn != null && value != null && (server.worst == null || value > server.worst)) {\n    Object.assign(server, { worst: value, limit: warn });\n  }\n}\n// Names in parentheses are notes, such as how many more servers there are.\nconst isNote = (s) => s.name.startsWith('(');\nconst list = [...servers.values()].sort((a, b) => isNote(a) - isNote(b) || a.name.localeCompare(b.name, 'en', { numeric: true }));\n\nconst RED = theme.visualization.getColorByName('semi-dark-red');\nconst ORANGE = theme.visualization.getColorByName(theme.isDark ? 'orange' : 'dark-orange');\nconst BLUE = theme.isDark ? '87,148,242' : '50,116,217';\nconst TEXT = theme.colors.text.primary;\nconst font = (size, weight) => `${weight} ${size}px ${theme.typography.fontFamily}`;\nconst show = ({ value, unit }, digits) =>\n  value == null ? '-' : unit === 'percent' ? `${value.toFixed(digits)}%` : value.toLocaleString('ko-KR', { maximumFractionDigits: 1 });\nconst looks = (s) => {\n  if (s.missing) {\n    return { fill: 'transparent', stroke: ORANGE, text: theme.isDark ? ORANGE : theme.colors.warning.text };\n  }\n  if (s.worst != null && s.worst >= s.limit) {\n    return { fill: RED, stroke: 'transparent', text: '#fff' };\n  }\n  // Squared, so that servers close to the limit stand out from the many in the middle.\n  const strength = s.worst == null ? 0 : (Math.max(0, s.worst) / s.limit) ** 2;\n  return { fill: `rgba(${BLUE},${(0.1 + 0.5 * strength).toFixed(3)})`, stroke: 'transparent', text: theme.isDark ? '#fff' : TEXT };\n};\n// A value just below the limit must not read like one that has reached it.\nconst percent = ({ worst, limit }) => `${worst < limit && Math.round(worst) >= limit ? Math.floor(worst) : Math.round(worst)}%`;\n\nconst pen = document.createElement('canvas').getContext('2d');\nconst width = (text, f) => {\n  pen.font = f;\n  return pen.measureText(text).width;\n};\n// The end of a server name tells servers apart, so long names lose their beginning.\nconst fit = (name, room, f) => {\n  if (width(name, f) <= room) {\n    return name;\n  }\n  const more = name.match(/^\\((\\d+대)/);\n  if (more) {\n    return `+${more[1]}`;\n  }\n  let short = name;\n  while (short.length > 1 && width('…' + short, f) > room) {\n    short = short.slice(1);\n  }\n  return '…' + short;\n};\n\nconst GAP = 3;\nconst LINE = 17;\nconst [NAME, NOW] = [font(11, 400), font(11, 600)];\n// The width of a small cell with a name, which may lose its beginning, and a value.\nconst needs = (names, value) => 19 + width(value, NOW) + Math.min(42, Math.max(...names.map((name) => width(name, NAME))));\n// The same for all servers, so that their cells show the value all or none.\nconst enough = needs(['', ...list.filter((s) => s.worst != null).map((s) => s.name)], '100%');\nconst card = 37 + LINE * Math.max(1, ...list.map((s) => s.values.length));\nconst tile = (params, api) => {\n  const s = list[params.dataIndex];\n  const [W, H] = [api.getWidth(), api.getHeight()];\n  // Few servers get cards with all their metrics, many get small cells.\n  const across = Math.max(1, Math.floor(W / 250));\n  const cards = list.length <= across * Math.floor((H + GAP) / card);\n  let wanted = cards ? across : Math.round(Math.sqrt((list.length * W) / H / 3));\n  const wider = Math.floor(W / (enough + GAP));\n  if (!cards && wider > 0 && wider < wanted && H / Math.ceil(list.length / wider) >= 14 + GAP) {\n    wanted = wider;\n  }\n  const lines = Math.ceil(list.length / Math.max(1, Math.min(list.length, wanted)));\n  const columns = Math.ceil(list.length / lines);\n  const w = Math.min(W / columns, 420) - GAP;\n  const h = Math.min(H / lines, card) - GAP;\n  const x = (params.dataIndex % columns) * (w + GAP);\n  const y = Math.floor(params.dataIndex / columns) * (h + GAP);\n  const { fill, stroke, text } = looks(s);\n  const write = (t, tx, ty, f, align, color = text) => ({\n    type: 'text',\n    silent: true,\n    style: { text: t, x: x + tx, y: y + ty, font: f, fill: color, align, verticalAlign: 'middle' },\n  });\n  const now = s.missing ? (s.age == null ? '값 없음' : `${s.age}분째`) : s.worst == null ? '' : percent(s);\n  const texts = [];\n  if (w >= 170 && h >= 70) {\n    // Room for a card with the metrics.\n    texts.push(write(fit(s.name, w - 90, font(14, 600)), 10, 16, font(14, 600), 'left'), write(now, w - 10, 16, font(14, 600), 'right'));\n    s.values.slice(0, Math.floor((h - 32) / LINE)).forEach((v, i) => {\n      const value = show(v, 1);\n      const line = 39 + i * LINE;\n      texts.push(write(fit(v.name, w - 30 - width(value, font(12, 500)), font(12, 400)), 10, line, font(12, 400), 'left'));\n      texts.push(write(value, w - 10, line, font(12, 500), 'right'));\n    });\n  } else {\n    if (now && w >= (s.missing ? needs([s.name], now) : enough)) {\n      texts.push(write(fit(s.name, w - 19 - width(now, NOW), NAME), 7, h / 2, NAME, 'left'), write(now, w - 7, h / 2, NOW, 'right'));\n    } else {\n      texts.push(write(fit(s.name, w - 6, NAME), w / 2, h / 2, NAME, 'center'));\n    }\n  }\n  const inset = s.missing ? 0.5 : 0;\n  return {\n    type: 'group',\n    children: [\n      {\n        type: 'rect',\n        shape: { x: x + inset, y: y + inset, width: w - 2 * inset, height: h - 2 * inset, r: 3 },\n        style: { fill, stroke, lineWidth: 1 },\n        emphasis: { style: { fill: 'inherit', stroke: TEXT, lineWidth: 2 } },\n      },\n      ...texts,\n    ],\n  };\n};\n\nconst html = context.echarts.format.encodeHTML;\nconst row = (label, value, color) =>\n  `<tr><td style=\"padding:1px 20px 1px 0\">${html(label)}</td><td style=\"text-align:right;font-weight:500;${color ? `color:${color}` : ''}\">${html(value)}</td></tr>`;\nconst details = ({ dataIndex }) => {\n  const s = list[dataIndex];\n  const age = s.age == null ? '1시간 넘게 값이 없음' : s.age === 0 ? '방금' : `${s.age}분 전`;\n  const values = s.values.map((v) => row(v.name, show(v, 1), v.flagged && theme.colors.error.text)).join('');\n  return `<b>${html(s.name)}</b><table style=\"margin-top:4px\">${values}${row('마지막 수집', age, s.missing && theme.colors.warning.text)}</table>`;\n};\n\nchart.off('click');\nchart.on('click', ({ dataIndex }) => {\n  const { name } = list[dataIndex];\n  if (isNote(list[dataIndex])) {\n    return;\n  }\n  if (list.length === 1) {\n    locationService.partial({ 'var-hosts': chart.hostsBefore ?? '$__all' });\n  } else {\n    chart.hostsBefore = locationService.getSearch().getAll('var-hosts');\n    locationService.partial({ 'var-hosts': name });\n  }\n});\n\nreturn {\n  animation: false,\n  tooltip: {\n    formatter: details,\n    appendTo: 'body',\n    backgroundColor: theme.colors.background.elevated,\n    borderColor: theme.colors.border.medium,\n    textStyle: { color: TEXT, fontSize: 12, fontFamily: theme.typography.fontFamily },\n  },\n  series: [{ type: 'custom', coordinateSystem: 'none', data: list.map((s, i) => ({ name: s.name, value: i })), renderItem: tile }],\n};"
+      },
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 4
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "서버별 현재 값",
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 17,
+        "h": 16
+      },
+      "description": "사용률이 높은 서버부터 표시합니다. 서버 이름을 클릭하면 해당 서버만 볼 수 있습니다. '마지막 수집'은 선택한 기간의 끝(보통 현재)을 기준으로 합니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${mkey:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${mkey:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n), grid AS (  -- 값이 없는 서버와 지표도 한 줄씩\n  SELECT h.host_name, m.pos, m.name, l.value, l.create_date, m.warns AND max(l.value) OVER (PARTITION BY m.pos) <= 100 AS warns\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN metrics m\n  LEFT JOIN latest l ON l.host_name = h.host_name AND l.mkey = m.mkey\n), seen AS (\n  SELECT host_name, max(CASE WHEN warns THEN value END) AS worst,\n    floor(extract(epoch FROM least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul' - max(create_date)) / 60)::numeric AS minutes\n  FROM grid GROUP BY host_name\n)\nSELECT host_name AS \"서버\", name AS \"지표\", value AS \"값\", note AS \"내용\"\nFROM (\n  SELECT host_name, pos, name, value, CASE WHEN warns AND value >= ${warn:sqlstring}::numeric THEN name || ' ' || round(value::numeric, 1) || '%' END AS note\n  FROM grid\n  UNION ALL\n  SELECT host_name, 0, '마지막 수집', minutes,\n    CASE WHEN host_name LIKE '(%대가 더 있습니다)' THEN '서버 검색에 이름을 입력해 범위를 좁혀 주세요'\n      WHEN minutes IS NULL THEN '1시간 넘게 값이 없음' WHEN minutes >= 10 THEN minutes || '분째 값이 없음' END\n  FROM seen\n) r JOIN seen USING (host_name)\nORDER BY worst DESC NULLS LAST, host_name, pos"
+        },
+        {
+          "refId": "look",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${mkey:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${mkey:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n), kinds AS (\n  SELECT m.mkey, m.pos, m.name, max(l.value) AS top, m.is_percent AND coalesce(max(l.value), 0) <= 100 AS is_percent, m.warns AND coalesce(max(l.value), 0) <= 100 AS warns\n  FROM metrics m LEFT JOIN latest l USING (mkey) GROUP BY m.mkey, m.pos, m.name, m.is_percent, m.warns\n)\nSELECT name AS \"이름\",\n  CASE WHEN is_percent THEN 'percent' END AS unit, CASE WHEN is_percent THEN 1 END AS decimals,\n  CASE WHEN is_percent THEN 0 END AS min, CASE WHEN is_percent THEN 100 ELSE greatest(top, 1) END AS max, CASE WHEN warns THEN ${warn:sqlstring}::numeric END AS warn\nFROM kinds"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "gauge",
+              "mode": "basic",
+              "valueDisplayMode": "text"
+            },
+            "filterable": false,
+            "inspect": false,
+            "minWidth": 95,
+            "wrapHeaderText": true
+          },
+          "noValue": "데이터가 없습니다. 위쪽의 PostgreSQL과 서버 검색을 확인하세요.",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "서버"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto"
+                }
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "이 서버만 보기",
+                    "url": "/d/server-monitoring?${postgres:queryparam}&${search:queryparam}&${mkey:queryparam}&${focus:queryparam}&${top:queryparam}&${calc:queryparam}&${warn:queryparam}&${__url_time_range}&var-hosts=${__value.text}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "마지막 수집"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 88
+              },
+              {
+                "id": "custom.align",
+                "value": "right"
+              },
+              {
+                "id": "unit",
+                "value": "suffix:분 전"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "noValue",
+                "value": "없음"
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "text",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 10
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "0": {
+                        "text": "방금",
+                        "index": 0
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [],
+        "frozenColumns": {
+          "left": 2
+        }
+      },
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "filter": {
+            "id": "byRefId",
+            "options": "A"
+          },
+          "options": {
+            "columnField": "지표",
+            "rowField": "서버",
+            "valueField": "값",
+            "emptyValue": "null"
+          }
+        },
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "look",
+            "applyTo": {
+              "id": "dynamic_field_name",
+              "options": "이름"
+            },
+            "mappings": [
+              {
+                "fieldName": "warn",
+                "handlerKey": "threshold1",
+                "handlerArguments": {
+                  "threshold": {
+                    "color": "red"
+                  }
+                }
+              },
+              {
+                "fieldName": "표시",
+                "handlerKey": "displayName"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "서버\\지표": "서버"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "확인 필요",
+      "gridPos": {
+        "x": 17,
+        "y": 13,
+        "w": 7,
+        "h": 8
+      },
+      "description": "경고 기준을 넘은 지표와 값이 수집되지 않는 서버입니다.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 4
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "inspect": false,
+            "minWidth": 90
+          },
+          "noValue": "해당하는 서버가 없습니다",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "서버"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "custom.wrapText",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "내용"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "custom.minWidth",
+                "value": 120
+              },
+              {
+                "id": "custom.wrapText",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": []
+      },
+      "transformations": [
+        {
+          "id": "filterByRefId",
+          "options": {
+            "include": "A"
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "내용",
+                "config": {
+                  "id": "isNotNull",
+                  "options": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "서버",
+                "내용"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Filesystem 사용률 상위",
+      "gridPos": {
+        "x": 17,
+        "y": 21,
+        "w": 7,
+        "h": 8
+      },
+      "description": "선택한 서버의 모든 Filesystem을 사용률이 높은 순서로 표시합니다. '지표'에서 선택하지 않은 Filesystem도 포함됩니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH RECURSIVE k AS (  -- 파일시스템 지표의 mkey만 차례로 건너뛰며 찾음\n  SELECT host_name, 'System#Filesystem Usage'::text AS mkey FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name)\n  UNION ALL\n  SELECT k.host_name, (SELECT min(t.mkey) FROM (SELECT host_name, mkey FROM $tbl UNION ALL SELECT host_name, mkey FROM $tbl_yest) t WHERE t.host_name = k.host_name AND t.mkey > k.mkey)::text FROM k WHERE k.mkey LIKE 'System#Filesystem Usage%'\n)\nSELECT k.host_name AS \"서버\", split_part(k.mkey, '#', 4) AS \"Filesystem\", v.value AS \"사용률\"\nFROM k CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = k.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n) v\nWHERE k.mkey LIKE 'System#Filesystem Usage#%'\nORDER BY 3 DESC, 1, 2 LIMIT 100"
+        },
+        {
+          "refId": "look",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT ${warn:sqlstring}::numeric AS warn"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "inspect": false,
+            "minWidth": 90
+          },
+          "noValue": "Filesystem 지표가 없습니다",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "서버"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 75
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Filesystem"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 65
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "사용률"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 108
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 100
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": []
+      },
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "look",
+            "mappings": [
+              {
+                "fieldName": "warn",
+                "handlerKey": "threshold1",
+                "handlerArguments": {
+                  "threshold": {
+                    "color": "red"
+                  }
+                }
+              },
+              {
+                "fieldName": "표시",
+                "handlerKey": "displayName"
+              },
+              {
+                "fieldName": "color",
+                "handlerKey": "__ignore"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "row",
+      "title": "추이 · $top",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "$mkey",
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 9
+      },
+      "description": "선 하나가 서버 1대입니다. 서버가 많으면 현재 값이 높은 서버만 표시하며, 위쪽의 '그래프 표시'에서 몇 대까지 표시할지 선택할 수 있습니다. 오른쪽 범례에서 서버 이름을 클릭하면 해당 서버만 볼 수 있습니다. 최대 24시간까지 조회합니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${mkey:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), drawn AS (  -- 이 지표의 값이 지금 높은 서버부터\n  SELECT host_name, h.pos FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) WITH ORDINALITY AS h(host_name, pos) LEFT JOIN latest USING (host_name)\n  ORDER BY value DESC NULLS LAST, host_name LIMIT ${top:sqlstring}::int\n)\nSELECT\n  $__timeGroupAlias(ts, $__interval),\n  host_name AS metric,\n  ${calc:raw}(value) AS value\nFROM (\n  SELECT create_date, create_date AT TIME ZONE 'Asia/Seoul' AS ts, host_name, mkey, value  -- 저장값(KST 벽시계) → 실제 시각\n  FROM $tbl\n  UNION ALL\n  SELECT create_date, create_date AT TIME ZONE 'Asia/Seoul', host_name, mkey, value\n  FROM $tbl_yest\n  WHERE '$tbl_yest' <> '$tbl'  -- 범위가 테이블 하나 안이면 이 테이블은 아예 안 읽음\n) src\nWHERE mkey = ANY (ARRAY[${mkey:sqlstring}]::text[])\n  AND host_name = ANY (ARRAY(SELECT host_name FROM drawn))\n  AND create_date >= to_timestamp($__unixEpochFrom()) AT TIME ZONE 'Asia/Seoul'  -- 범위 시작\n  AND create_date >= to_timestamp($__unixEpochTo() - 86400) AT TIME ZONE 'Asia/Seoul'  -- 24h 상한\n  AND create_date <= to_timestamp($__unixEpochTo()) AT TIME ZONE 'Asia/Seoul'  -- 범위 끝\nGROUP BY 1, 2\nORDER BY 1, 2"
+        },
+        {
+          "refId": "look",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${mkey:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), drawn AS (  -- 이 지표의 값이 지금 높은 서버부터\n  SELECT host_name, h.pos FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) WITH ORDINALITY AS h(host_name, pos) LEFT JOIN latest USING (host_name)\n  ORDER BY value DESC NULLS LAST, host_name LIMIT ${top:sqlstring}::int\n), metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${mkey:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n), kinds AS (\n  SELECT m.mkey, m.pos, m.name, max(l.value) AS top, m.is_percent AND coalesce(max(l.value), 0) <= 100 AS is_percent, m.warns AND coalesce(max(l.value), 0) <= 100 AS warns\n  FROM metrics m LEFT JOIN latest l USING (mkey) GROUP BY m.mkey, m.pos, m.name, m.is_percent, m.warns\n), own AS (  -- 서버마다 자기 색. 겹치면 뒤의 서버가 남는 색을 씀\n  SELECT host_name, own, nth, sum((nth > 1)::int) OVER (ORDER BY pos) AS spare\n  FROM (SELECT host_name, pos, (pos::int - 1) % 14 AS own, row_number() OVER (PARTITION BY (pos::int - 1) % 14 ORDER BY pos) AS nth FROM drawn) d\n), free AS (\n  SELECT color, row_number() OVER (ORDER BY color) AS n FROM generate_series(0, 13) AS color WHERE color NOT IN (SELECT own FROM own)\n)\nSELECT host_name AS \"이름\", (ARRAY['blue', 'semi-dark-yellow', 'dark-green', 'super-light-blue', 'dark-purple', 'green', 'semi-dark-orange', 'light-blue', 'light-green', 'purple', 'light-purple', 'dark-blue', 'super-light-purple', 'dark-yellow'])[coalesce(free.color, own) + 1] AS color,\n  CASE WHEN is_percent THEN 'percent' END AS unit, CASE WHEN is_percent THEN NULL END AS decimals,\n  CASE WHEN is_percent THEN 0 END AS min, CASE WHEN is_percent THEN 100 ELSE NULL END AS max, CASE WHEN warns THEN ${warn:sqlstring}::numeric END AS warn\nFROM own CROSS JOIN kinds LEFT JOIN free ON own.nth > 1 AND free.n = own.spare"
+        }
+      ],
+      "repeat": "mkey",
+      "repeatDirection": "h",
+      "maxPerRow": 2,
+      "interval": "1m",
+      "maxDataPoints": 400,
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "look",
+            "applyTo": {
+              "id": "dynamic_field_name",
+              "options": "이름"
+            },
+            "mappings": [
+              {
+                "fieldName": "warn",
+                "handlerKey": "threshold1",
+                "handlerArguments": {
+                  "threshold": {
+                    "color": "red"
+                  }
+                }
+              },
+              {
+                "fieldName": "표시",
+                "handlerKey": "displayName"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "noValue": "데이터가 없습니다",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "transparent",
+                "value": null
+              }
+            ]
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "pointSize": 5,
+            "spanNulls": 420000,
+            "insertNulls": 420000,
+            "axisBorderShow": false,
+            "thresholdsStyle": {
+              "mode": "dashed"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ],
+          "sortBy": "Last *",
+          "sortDesc": true,
+          "width": 230
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc",
+          "hideZeros": false
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "지표 상세 · $top (위쪽의 '상세 지표'에서 선택)",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 10,
+      "type": "status-history",
+      "title": "$focus: 서버 × 시간",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 15,
+        "h": 12
+      },
+      "description": "한 줄이 서버 1대이며, 색이 진할수록 값이 높습니다. 어느 서버의 부하가 언제 높았는지 한눈에 볼 수 있습니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${focus:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), drawn AS (  -- 이 지표의 값이 지금 높은 서버부터\n  SELECT host_name, h.pos FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) WITH ORDINALITY AS h(host_name, pos) LEFT JOIN latest USING (host_name)\n  ORDER BY value DESC NULLS LAST, host_name LIMIT ${top:sqlstring}::int\n)\nSELECT\n  $__timeGroupAlias(ts, $__interval),\n  host_name AS metric,\n  ${calc:raw}(value) AS value\nFROM (\n  SELECT create_date, create_date AT TIME ZONE 'Asia/Seoul' AS ts, host_name, mkey, value  -- 저장값(KST 벽시계) → 실제 시각\n  FROM $tbl\n  UNION ALL\n  SELECT create_date, create_date AT TIME ZONE 'Asia/Seoul', host_name, mkey, value\n  FROM $tbl_yest\n  WHERE '$tbl_yest' <> '$tbl'  -- 범위가 테이블 하나 안이면 이 테이블은 아예 안 읽음\n) src\nWHERE mkey = ANY (ARRAY[${focus:sqlstring}]::text[])\n  AND host_name = ANY (ARRAY(SELECT host_name FROM drawn))\n  AND create_date >= to_timestamp($__unixEpochFrom()) AT TIME ZONE 'Asia/Seoul'  -- 범위 시작\n  AND create_date >= to_timestamp($__unixEpochTo() - 86400) AT TIME ZONE 'Asia/Seoul'  -- 24h 상한\n  AND create_date <= to_timestamp($__unixEpochTo()) AT TIME ZONE 'Asia/Seoul'  -- 범위 끝\nGROUP BY 1, 2\nHAVING $__timeGroup(ts, $__interval) >= GREATEST($__unixEpochFrom(), $__unixEpochTo() - 86400)\nORDER BY 1, 2"
+        },
+        {
+          "refId": "look",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${focus:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), drawn AS (  -- 이 지표의 값이 지금 높은 서버부터\n  SELECT host_name, h.pos FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) WITH ORDINALITY AS h(host_name, pos) LEFT JOIN latest USING (host_name)\n  ORDER BY value DESC NULLS LAST, host_name LIMIT ${top:sqlstring}::int\n), metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${focus:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n), kinds AS (\n  SELECT m.mkey, m.pos, m.name, max(l.value) AS top, m.is_percent AND coalesce(max(l.value), 0) <= 100 AS is_percent, m.warns AND coalesce(max(l.value), 0) <= 100 AS warns\n  FROM metrics m LEFT JOIN latest l USING (mkey) GROUP BY m.mkey, m.pos, m.name, m.is_percent, m.warns\n), own AS (  -- 서버마다 자기 색. 겹치면 뒤의 서버가 남는 색을 씀\n  SELECT host_name, own, nth, sum((nth > 1)::int) OVER (ORDER BY pos) AS spare\n  FROM (SELECT host_name, pos, (pos::int - 1) % 14 AS own, row_number() OVER (PARTITION BY (pos::int - 1) % 14 ORDER BY pos) AS nth FROM drawn) d\n), free AS (\n  SELECT color, row_number() OVER (ORDER BY color) AS n FROM generate_series(0, 13) AS color WHERE color NOT IN (SELECT own FROM own)\n)\nSELECT host_name AS \"이름\", (ARRAY['blue', 'semi-dark-yellow', 'dark-green', 'super-light-blue', 'dark-purple', 'green', 'semi-dark-orange', 'light-blue', 'light-green', 'purple', 'light-purple', 'dark-blue', 'super-light-purple', 'dark-yellow'])[coalesce(free.color, own) + 1] AS color,\n  CASE WHEN is_percent THEN 'percent' END AS unit, CASE WHEN is_percent THEN 0 END AS decimals,\n  CASE WHEN is_percent THEN 0 END AS min, CASE WHEN is_percent THEN 100 ELSE NULL END AS max, CASE WHEN warns THEN ${warn:sqlstring}::numeric END AS warn\nFROM own CROSS JOIN kinds LEFT JOIN free ON own.nth > 1 AND free.n = own.spare"
+        }
+      ],
+      "interval": "1m",
+      "maxDataPoints": 24,
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "look",
+            "mappings": [
+              {
+                "fieldName": "warn",
+                "handlerKey": "threshold1",
+                "handlerArguments": {
+                  "threshold": {
+                    "color": "red"
+                  }
+                }
+              },
+              {
+                "fieldName": "표시",
+                "handlerKey": "displayName"
+              },
+              {
+                "fieldName": "color",
+                "handlerKey": "__ignore"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "continuous-blues"
+          },
+          "unit": "short",
+          "min": 0,
+          "noValue": "-",
+          "custom": {
+            "fillOpacity": 100,
+            "lineWidth": 0
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "auto",
+        "rowHeight": 0.92,
+        "colWidth": 0.96,
+        "perPage": 20,
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "$focus: 기간 통계",
+      "gridPos": {
+        "x": 15,
+        "y": 40,
+        "w": 9,
+        "h": 12
+      },
+      "description": "선택한 시간 범위의 통계입니다(최대 24시간). 모든 서버의 통계를 보려면 '그래프 표시'를 '전체 서버'로 바꾸세요.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${focus:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), drawn AS (  -- 이 지표의 값이 지금 높은 서버부터\n  SELECT host_name, h.pos FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) WITH ORDINALITY AS h(host_name, pos) LEFT JOIN latest USING (host_name)\n  ORDER BY value DESC NULLS LAST, host_name LIMIT ${top:sqlstring}::int\n)\nSELECT\n  host_name AS \"서버\",\n  avg(value) AS \"평균\",\n  max(value) AS \"최고\",\n  (array_agg(ts ORDER BY value DESC, ts DESC))[1] AS \"최고 시각\",\n  min(value) AS \"최저\"\nFROM (\n  SELECT create_date, create_date AT TIME ZONE 'Asia/Seoul' AS ts, host_name, mkey, value  -- 저장값(KST 벽시계) → 실제 시각\n  FROM $tbl\n  UNION ALL\n  SELECT create_date, create_date AT TIME ZONE 'Asia/Seoul', host_name, mkey, value\n  FROM $tbl_yest\n  WHERE '$tbl_yest' <> '$tbl'  -- 범위가 테이블 하나 안이면 이 테이블은 아예 안 읽음\n) src\nWHERE mkey = ANY (ARRAY[${focus:sqlstring}]::text[])\n  AND host_name = ANY (ARRAY(SELECT host_name FROM drawn))\n  AND create_date >= to_timestamp($__unixEpochFrom()) AT TIME ZONE 'Asia/Seoul'  -- 범위 시작\n  AND create_date >= to_timestamp($__unixEpochTo() - 86400) AT TIME ZONE 'Asia/Seoul'  -- 24h 상한\n  AND create_date <= to_timestamp($__unixEpochTo()) AT TIME ZONE 'Asia/Seoul'  -- 범위 끝\nGROUP BY 1\nORDER BY 3 DESC"
+        },
+        {
+          "refId": "look",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH latest AS (  -- 서버·지표마다 가장 최근 값 하나 (범위 끝에서 1시간 전까지)\n  SELECT h.host_name, k.mkey, v.value, v.create_date\n  FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) AS h(host_name) CROSS JOIN unnest(ARRAY[${focus:sqlstring}]::text[]) AS k(mkey) CROSS JOIN LATERAL (\n    SELECT value, create_date FROM (\n      SELECT host_name, mkey, create_date, value FROM $tbl\n      UNION ALL\n      SELECT host_name, mkey, create_date, value FROM $tbl_yest WHERE '$tbl_yest' <> '$tbl'\n    ) t\n    WHERE t.host_name = h.host_name AND t.mkey = k.mkey\n      AND create_date >= (least(now(), to_timestamp($__unixEpochTo())) - interval '1 hour') AT TIME ZONE 'Asia/Seoul' AND create_date <= least(now(), to_timestamp($__unixEpochTo())) AT TIME ZONE 'Asia/Seoul'\n    ORDER BY create_date DESC LIMIT 1\n  ) v\n), drawn AS (  -- 이 지표의 값이 지금 높은 서버부터\n  SELECT host_name, h.pos FROM unnest(ARRAY[${hosts:sqlstring}]::text[]) WITH ORDINALITY AS h(host_name, pos) LEFT JOIN latest USING (host_name)\n  ORDER BY value DESC NULLS LAST, host_name LIMIT ${top:sqlstring}::int\n), metrics AS (  -- 고른 지표의 이름과 종류. mkey = '클래스#지표#리소스#인스턴스#'\n  SELECT mkey, pos, name, is_percent, is_percent AND name !~* '(idle|free|avail|hit|success)' AS warns  -- 높을수록 좋은 지표는 경고하지 않음\n  FROM (\n    SELECT mkey, pos, concat(p[2],\n    CASE WHEN strpos(lower(p[2]), lower(p[3])) = 0 THEN ' · ' || p[3] END,\n    ' (' || nullif(array_to_string(p[4:array_length(p, 1) - 1], '#'), '') || ')',\n    CASE WHEN p[1] <> 'System' THEN ' · ' || p[1] END) AS name,\n      p[2] ~* '(usage|busy|util|ratio|percent|%|사용률|점유율|^cpu (user|sys|wait|iowait|idle|nice|steal))' AS is_percent\n    FROM unnest(ARRAY[${focus:sqlstring}]::text[]) WITH ORDINALITY AS k(mkey, pos), LATERAL string_to_array(mkey, '#') AS s(p)\n  ) m\n), kinds AS (\n  SELECT m.mkey, m.pos, m.name, max(l.value) AS top, m.is_percent AND coalesce(max(l.value), 0) <= 100 AS is_percent, m.warns AND coalesce(max(l.value), 0) <= 100 AS warns\n  FROM metrics m LEFT JOIN latest l USING (mkey) GROUP BY m.mkey, m.pos, m.name, m.is_percent, m.warns\n), own AS (  -- 서버마다 자기 색. 겹치면 뒤의 서버가 남는 색을 씀\n  SELECT host_name, own, nth, sum((nth > 1)::int) OVER (ORDER BY pos) AS spare\n  FROM (SELECT host_name, pos, (pos::int - 1) % 14 AS own, row_number() OVER (PARTITION BY (pos::int - 1) % 14 ORDER BY pos) AS nth FROM drawn) d\n), free AS (\n  SELECT color, row_number() OVER (ORDER BY color) AS n FROM generate_series(0, 13) AS color WHERE color NOT IN (SELECT own FROM own)\n)\nSELECT host_name AS \"이름\", (ARRAY['blue', 'semi-dark-yellow', 'dark-green', 'super-light-blue', 'dark-purple', 'green', 'semi-dark-orange', 'light-blue', 'light-green', 'purple', 'light-purple', 'dark-blue', 'super-light-purple', 'dark-yellow'])[coalesce(free.color, own) + 1] AS color,\n  CASE WHEN is_percent THEN 'percent' END AS unit, CASE WHEN is_percent THEN 1 END AS decimals,\n  CASE WHEN is_percent THEN 0 END AS min, CASE WHEN is_percent THEN 100 ELSE NULL END AS max, CASE WHEN warns THEN ${warn:sqlstring}::numeric END AS warn\nFROM own CROSS JOIN kinds LEFT JOIN free ON own.nth > 1 AND free.n = own.spare"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "inspect": false,
+            "minWidth": 90
+          },
+          "noValue": "표시할 항목이 없습니다",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "서버"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "평균"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 62
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최고"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 62
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최저"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 62
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최고 시각"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              },
+              {
+                "id": "unit",
+                "value": "time:MM-DD HH:mm"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": []
+      },
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "look",
+            "mappings": [
+              {
+                "fieldName": "warn",
+                "handlerKey": "threshold1",
+                "handlerArguments": {
+                  "threshold": {
+                    "color": "red"
+                  }
+                }
+              },
+              {
+                "fieldName": "표시",
+                "handlerKey": "displayName"
+              },
+              {
+                "fieldName": "color",
+                "handlerKey": "__ignore"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "row",
+      "title": "설정 방법",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 13,
+          "type": "text",
+          "title": "",
+          "gridPos": {
+            "x": 0,
+            "y": 53,
+            "w": 24,
+            "h": 21
+          },
+          "transparent": true,
+          "options": {
+            "mode": "markdown",
+            "content": "#### 서버 선택\n위쪽 **서버 검색**에 이름의 일부를 입력하면 해당 서버만 표시됩니다. 비워 두면 전체 서버를 표시합니다(최대 300대).\n- `web, was` : web 또는 was가 포함된 서버\n- `was*01` : `*`는 임의의 문자열\n- `was, -dev` : was가 포함된 서버 중 dev가 포함된 서버 제외\n\n일부 서버만 보려면 **서버**에서 선택하거나, 서버 맵 또는 표에서 서버를 클릭하세요.\n\n#### 서버 타입별로 대시보드 나누기\n서버 타입별로 대시보드를 따로 저장해 두면 편리합니다.\n1. **서버 검색**에 해당 타입의 이름을 입력합니다.\n2. 오른쪽 위 **Edit**(편집)을 누르고, **Save**(저장) 옆 화살표에서 **Save as copy**(사본으로 저장)를 선택합니다.\n3. 이름을 바꿔 저장합니다. 현재 선택한 서버, 지표, 경고 기준이 사본의 기본값이 됩니다.\n\n기존 대시보드의 기본값을 바꾸려면 저장 화면에서 **Update default variable values**(기본 변수 값 업데이트)를 켜세요.\n\n#### 지표(mkey) 변경\n**지표**에서 선택한 항목에 따라 타일, 표, 그래프가 자동으로 추가되거나 제거됩니다. 목록에는 선택한 서버에서 실제로 수집되는 mkey가 표시되고, 이름은 mkey에서 가져옵니다. 예를 들어 `System#Filesystem Usage#Filesystem#/proj#`는 Filesystem Usage (/proj)로 표시됩니다.\n\n이름에 Usage, Busy, Util, Ratio, %가 포함되고 값이 100 이하이면 퍼센트로 간주해 0~100% 축과 경고선을 표시합니다. 그 외 지표는 숫자 그대로 표시합니다.\n\n#### 그래프에 표시할 서버 수\n선이 많으면 알아보기 어려우므로, 그래프마다 현재 값이 높은 상위 10대만 표시합니다. **그래프 표시**에서 상위 20대, 상위 50대, 전체 서버로 바꿀 수 있으며, 많이 표시할수록 DB 조회량이 늘어납니다. 요약, 서버 맵, 표에는 항상 선택한 서버가 모두 표시됩니다.\n\n#### 참고\n- 한 번에 최대 24시간까지 조회합니다. 이전 데이터는 시간 범위를 해당 날짜로 옮기면 볼 수 있습니다.\n- 일별 테이블 이름이 `history_20261223` 형식이 아니면, 대시보드 설정의 변수 `tbl`과 `tbl_yest`에서 `history_`를 수정하세요."
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 52,
+        "w": 24,
+        "h": 1
+      }
+    }
+  ],
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": "1m",
+  "weekStart": "monday",
+  "timepicker": {
+    "quick_ranges": [
+      {
+        "display": "최근 15분",
+        "from": "now-15m",
+        "to": "now"
+      },
+      {
+        "display": "최근 1시간",
+        "from": "now-1h",
+        "to": "now"
+      },
+      {
+        "display": "최근 3시간",
+        "from": "now-3h",
+        "to": "now"
+      },
+      {
+        "display": "최근 6시간",
+        "from": "now-6h",
+        "to": "now"
+      },
+      {
+        "display": "최근 12시간",
+        "from": "now-12h",
+        "to": "now"
+      },
+      {
+        "display": "최근 24시간",
+        "from": "now-24h",
+        "to": "now"
+      },
+      {
+        "display": "오늘",
+        "from": "now/d",
+        "to": "now"
+      },
+      {
+        "display": "어제",
+        "from": "now-1d/d",
+        "to": "now-1d/d"
+      },
+      {
+        "display": "그저께",
+        "from": "now-2d/d",
+        "to": "now-2d/d"
+      }
+    ]
+  }
+}

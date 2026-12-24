@@ -35,6 +35,12 @@ wait_healthy() {
   $P logs --tail 30 grafana 2>&1 | sed 's/^/  LOG /' >&2; return 1
 }
 
+# The container and the volume have the same names as on the real server, and this test deletes both.
+if [ -z "${FORCE:-}" ] && { $P container exists grafana || $P volume exists "$VOL"; }; then
+  echo "A container named grafana or a volume named $VOL exists here, and this test would delete it." >&2
+  echo "Never run it on the server. If they are left over from an earlier test run, set FORCE=1." >&2
+  exit 2
+fi
 $P rm -f grafana >/dev/null 2>&1; $P network rm -f grafana_default >/dev/null 2>&1; $P volume rm -f "$VOL" >/dev/null 2>&1
 rm -rf "$DIR" "$SHOTS" "$BACKUP"; mkdir -p "$DIR" "$SHOTS"
 
@@ -47,10 +53,11 @@ ds() { api -X POST "$BASE/api/datasources" -d "$1" >/dev/null; }
 ds '{"name":"e2e-testdata","type":"grafana-testdata-datasource","access":"proxy","uid":"e2e-testdata"}'
 ds '{"name":"e2e-prom","type":"prometheus","access":"proxy","url":"http://prom.internal:9090","uid":"e2e-prom"}'
 ds '{"name":"e2e-pg","type":"grafana-postgresql-datasource","access":"proxy","url":"pg.internal:5432","user":"e2e","uid":"e2e-pg","jsonData":{"database":"e2e","sslmode":"disable"},"secureJsonData":{"password":"e2e-secret"}}'
-ds '{"name":"e2e-mysql","type":"mysql","access":"proxy","url":"mysql.internal:3306","user":"e2e","uid":"e2e-mysql","jsonData":{"database":"e2e"},"secureJsonData":{"password":"e2e-secret"}}'
 ds '{"name":"e2e-influx","type":"influxdb","access":"proxy","url":"http://influx.internal:8086","uid":"e2e-influx","jsonData":{"dbName":"e2e"}}'
 ds '{"name":"e2e-es","type":"elasticsearch","access":"proxy","url":"http://es.internal:9200","uid":"e2e-es","jsonData":{"index":"e2e","timeField":"@timestamp"}}'
 DS_OLD=$(api "$BASE/api/datasources" | jq -r '[.[].type] | sort | join(",")')
+default_ds() { api "$BASE/api/datasources" | jq -r '.[] | select(.isDefault) | .name'; }
+DEFAULT_OLD=$(default_ds)
 api -X POST "$BASE/api/library-elements" -d '{"uid":"e2e-lib","folderUid":"e2e-folder","name":"e2e-lib","kind":1,"model":{"type":"stat","title":"library stat","datasource":{"type":"grafana-testdata-datasource","uid":"e2e-testdata"}}}' >/dev/null
 TD='{"type":"grafana-testdata-datasource","uid":"e2e-testdata"}'
 DASH='{"uid":"e2e-dash","title":"E2E Dashboard","tags":["e2e"],"schemaVersion":41,
@@ -87,6 +94,8 @@ api -X PUT "$BASE/api/org/preferences" -d '{"homeDashboardUID":"e2e-dash"}' >/de
 PANELS_OLD=$(api "$BASE/api/dashboards/uid/e2e-dash" | jq -c '[.dashboard.panels[] | (.type // "library")]')
 VERS_OLD=$(api "$BASE/api/dashboards/uid/e2e-dash/versions" | jq 'if type=="array" then length else (.versions // [] | length) end')
 RULES_OLD=$(api "$BASE/api/v1/provisioning/alert-rules" | jq -r '[.[].title] | join(",")')
+dashboards() { api "$BASE/api/search?type=dash-db&limit=1000" | jq -r '.[] | "\(.folderTitle)/\(.title)"' | sort; }
+BOARDS_OLD=$(dashboards)
 [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] && [ -n "$RULES_OLD" ] && [ "$VERS_OLD" -ge 2 ]
 check "old: content created" $? "datasources=[$DS_OLD] versions=$VERS_OLD rules=[$RULES_OLD]"
 sleep 15
@@ -109,10 +118,14 @@ d=$(api "$BASE/api/dashboards/uid/e2e-dash")
 PANELS_NEW=$(echo "$d" | jq -c '[.dashboard.panels[] | (.type // "library")]' 2>/dev/null)
 [ "$PANELS_NEW" = "$PANELS_OLD" ] && [ "$(echo "$d" | jq -r .meta.folderUid)" = "e2e-folder" ]
 check "new: dashboard, panels and folder intact" $? "panels=$PANELS_NEW"
+boards=$(dashboards); added=$(comm -13 <(echo "$BOARDS_OLD") <(echo "$boards") | paste -sd'|' -); gone=$(comm -23 <(echo "$BOARDS_OLD") <(echo "$boards") | paste -sd'|' -)
+[ -n "$BOARDS_OLD" ] && [ -z "$gone" ] && [ "$added" = "$(printf '기본 대시보드/%s\n' 'JSON 데이터 조회' 'PostgreSQL 모니터링' 'Redis 모니터링' '서버 모니터링' | sort | paste -sd'|' -)" ]
+check "new: existing dashboards stay, the image's four are added" $? "kept=[$(echo "$BOARDS_OLD" | paste -sd'|' -)] added=[$added] gone=[$gone]"
 VERS_NEW=$(api "$BASE/api/dashboards/uid/e2e-dash/versions" | jq 'if type=="array" then length else (.versions // [] | length) end' 2>/dev/null)
 [ "${VERS_NEW:-0}" -ge "$VERS_OLD" ]; check "new: dashboard version history" $? "old=$VERS_OLD new=$VERS_NEW"
 l=$(api "$BASE/api/library-elements/e2e-lib" | jq -r '.result.name // empty'); [ "$l" = "e2e-lib" ]; check "new: library panel" $? "$l"
-DS_NEW=$(api "$BASE/api/datasources" | jq -r '[.[].type] | sort | join(",")'); [ "$DS_NEW" = "$DS_OLD" ]; check "new: datasources kept" $? "$DS_NEW"
+DS_NEW=$(api "$BASE/api/datasources" | jq -r '[.[].type] | sort | join(",")'); [ "$DS_NEW" = "$(echo "$DS_OLD,redis-datasource" | tr , '\n' | sort | paste -sd, -)" ]; check "new: datasources kept, plus the image's Redis" $? "$DS_NEW"
+d=$(default_ds); [ -n "$DEFAULT_OLD" ] && [ "$d" = "$DEFAULT_OLD" ]; check "new: the default datasource is still the same" $? "$d"
 pg=$(api "$BASE/api/datasources/uid/e2e-pg/health" | jq -r .message 2>/dev/null)
 echo "$pg" | grep -qiv 'decrypt\|secret'; check "new: datasource secret still decrypts (postgres reaches the network step)" $? "$pg"
 RULES_NEW=$(api "$BASE/api/v1/provisioning/alert-rules" | jq -r '[.[].title] | join(",")'); [ "$RULES_NEW" = "$RULES_OLD" ]; check "new: alert rule" $? "$RULES_NEW"
@@ -123,10 +136,11 @@ api "$BASE/api/playlists" | jq -e 'map(.name) | index("e2e-pl") != null' >/dev/n
 api "$BASE/api/annotations?tags=e2e" | jq -e 'length>=1' >/dev/null 2>&1; check "new: annotation" $? ""
 api "$BASE/api/org/preferences" | jq -e '.homeDashboardUID=="e2e-dash"' >/dev/null 2>&1; check "new: home dashboard preference" $? ""
 
-EXPECT="elasticsearch:valid grafana-advisor-app:valid grafana-clock-panel:valid marcusolsson-treemap-panel:valid prometheus:unsigned grafana-postgresql-datasource:unsigned influxdb:unsigned mysql:unsigned marcusolsson-csv-datasource:unsigned frser-sqlite-datasource:unsigned redis-datasource:unsigned vonage-status-panel:valid grafana-metricsdrilldown-app:valid canvas:valid marcusolsson-dynamictext-panel:valid volkovlabs-echarts-panel:valid volkovlabs-variable-panel:valid marcusolsson-calendar-panel:valid andrewbmchugh-flow-panel:valid"
+# id:signature. A plugin that build/plugins.sh rebuilt has lost its signature.
+EXPECT=$(awk -F'\t' '!/^#/ && NF { print $1 ($4 == "-" ? ":valid" : ":unsigned") }' "$HERE/../plugins.tsv"); n=$(echo "$EXPECT" | wc -l | tr -d ' ')
 pl=$(api "$BASE/api/plugins"); bad=""
 for e in $EXPECT; do got=$(echo "$pl" | jq -r --arg id "${e%%:*}" '.[] | select(.id==$id) | .signature'); [ "$got" = "${e#*:}" ] || bad="$bad ${e%%:*}=${got:-missing}"; done
-[ -z "$bad" ]; check "new: all 19 bundled plugins load from the image" $? "${bad:-19/19 with expected signatures}"
+[ -z "$bad" ]; check "new: all $n bundled plugins load from the image" $? "${bad:-$n/$n with expected signatures}"
 pe=$(api "$BASE/api/plugins/errors"); [ "$(echo "$pe" | jq 'length' 2>/dev/null)" = "0" ]; check "new: no plugin errors" $? "$(echo "$pe" | jq -c . | cut -c1-120)"
 
 s=$(api "$BASE/api/admin/settings"); bad=""
@@ -149,7 +163,6 @@ PD='{"uid":"e2e-plugins","title":"E2E Plugins","schemaVersion":41,
   {"id":2,"type":"marcusolsson-dynamictext-panel","title":"dynamic text","gridPos":{"x":6,"y":0,"w":6,"h":6},"datasource":'"$TD"',"targets":[{"refId":"A","scenarioId":"random_walk"}]},
   {"id":3,"type":"volkovlabs-echarts-panel","title":"echarts","gridPos":{"x":12,"y":0,"w":12,"h":8},"datasource":'"$TD"',"targets":[{"refId":"A","scenarioId":"random_walk"}]},
   {"id":4,"type":"volkovlabs-variable-panel","title":"variable","gridPos":{"x":0,"y":6,"w":6,"h":6},"options":{"variable":"srv"}},
-  {"id":5,"type":"marcusolsson-calendar-panel","title":"calendar","gridPos":{"x":6,"y":6,"w":6,"h":6},"datasource":'"$TD"',"targets":[{"refId":"A","scenarioId":"random_walk"}]},
   {"id":6,"type":"andrewbmchugh-flow-panel","title":"flow","gridPos":{"x":0,"y":12,"w":6,"h":6},"datasource":'"$TD"',"targets":[{"refId":"A","scenarioId":"random_walk"}]},
   {"id":7,"type":"grafana-clock-panel","title":"clock","gridPos":{"x":6,"y":12,"w":6,"h":6}},
   {"id":8,"type":"marcusolsson-treemap-panel","title":"treemap","gridPos":{"x":12,"y":8,"w":12,"h":8},"datasource":'"$TD"',"targets":[{"refId":"A","scenarioId":"random_walk_table"}]},
@@ -165,8 +178,11 @@ echo "$pw" > "$SP/compose/browser.json"
 if echo "$pw" | jq -e 'type=="array"' >/dev/null 2>&1; then
   echo "$pw" | jq -r '.[] | "  \(.name) HTTP=\(.status) url=\(.url) csp=\(.csp|length) consoleCsp=\(.consoleCsp|length) pluginErrors=\(.pluginErrors|length) pageErrors=\(.pageErrors|length)"'
   echo "$pw" | jq -r '[.[].csp[] | "\(.directive) \(.blocked)"] | group_by(.) | map("  CSP \(length)x \(.[0])") | .[]'
-  unexpected=$(echo "$pw" | jq '[.[].csp[] | select((.blocked|test("cartocdn|arcgisonline|openstreetmap"))|not)] | length')
-  [ "$unexpected" = "0" ]; check "browser: no CSP violations except internet map tiles" $? "unexpected=$unexpected"
+  # Two blocks are the CSP doing its job: Geomap's map tiles, and the example files on GitHub that a Flow
+  # panel loads until it is given its own SVG and YAML.
+  unexpected=$(echo "$pw" | jq '[.[].csp[] | select((.blocked|test("cartocdn|arcgisonline|openstreetmap|raw\\.githubusercontent\\.com"))|not)] | length')
+  [ "$unexpected" = "0" ]; check "browser: CSP blocks nothing but map tiles and Flow's GitHub examples" $? "unexpected=$unexpected"
+  o=$(echo "$pw" | jq -r '[.[].outside[]] | unique | join(" ")'); [ -z "$o" ]; check "browser: no request to another host" $? "$(echo "$o" | cut -c1-300)"
   pe=$(echo "$pw" | jq '[.[].pluginErrors[]] | length'); [ "$pe" = "0" ]; check "browser: every panel plugin loads" $? "$(echo "$pw" | jq -c '[.[].pluginErrors[]]' | cut -c1-200)"
   echo "$pw" | jq -r '.[] | select((.pageErrors|length)>0) | "  pageErrors \(.name): \(.pageErrors|join(" | ")|.[0:300])"'
   echo "$pw" | jq -r '[.[].consoleCsp[]] | unique | .[0:6][] | "  consoleCsp: \(.[0:220])"'

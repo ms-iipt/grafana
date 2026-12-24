@@ -1,0 +1,22 @@
+# The Redis connection of the bundled "Redis 모니터링" dashboard, filled in from the container's environment.
+# Without REDIS_URL it stays empty and is only shown as not connected.
+# The names have no braces on purpose: Grafana expands ${NAME} twice, which breaks passwords that contain a $.
+apiVersion: 1
+datasources:
+  - name: Redis
+    uid: redis
+    type: redis-datasource
+    access: proxy
+    url: $REDIS_URL
+    jsonData:
+      # Empty means a single server; "sentinel" takes REDIS_URL as host:port,host:port,... of the Sentinels.
+      client: $REDIS_CLIENT
+      sentinelName: $REDIS_SENTINEL_NAME
+      poolSize: 5
+      # Shorter than the two seconds between two live queries, so that an outage shows up at once.
+      timeout: 1
+      pingInterval: 0
+      pipelineWindow: 0
+    secureJsonData:
+      password: $REDIS_PASSWORD
+      sentinelPassword: $REDIS_SENTINEL_PASSWORD

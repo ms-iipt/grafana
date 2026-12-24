@@ -374,9 +374,9 @@ FROM distroless-base AS final-distroless
 LABEL maintainer="msiipt"
 LABEL org.opencontainers.image.source="https://github.com/grafana/grafana"
 LABEL org.opencontainers.image.vendor="msiipt"
-LABEL org.opencontainers.image.version="13.4.0"
-LABEL org.opencontainers.image.revision="4382f47d9e675888cc1d547a3c6dd559b255a358"
-LABEL org.opencontainers.image.description="Grafana OSS 13.4.0 rebuilt with Go 1.27.5 and golang.org/x/net v0.64.0, bundled plugins rebuilt with patched dependencies, internet-facing features disabled for internal networks. Not an official Grafana Labs image."
+LABEL org.opencontainers.image.version="13.4.1"
+LABEL org.opencontainers.image.revision="fe71560c5b99cec28dd57b2ebd72aae7bdd6212b"
+LABEL org.opencontainers.image.description="Grafana OSS 13.4.1 built from the release source, bundled plugins rebuilt with patched dependencies, internet-facing features disabled for internal networks, dashboards for servers, PostgreSQL, Redis and JSONB columns included. Not an official Grafana Labs image."
 
 ARG GF_UID="472"
 ARG GF_GID="0"
@@ -391,7 +391,7 @@ ENV PATH="/usr/share/grafana/bin:$PATH" \
 
 # These bundled plugins are rebuilt from source with patched dependencies, which drops
 # Grafana Labs' signature; without this allow-list Grafana refuses to load them.
-ENV GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS="prometheus,grafana-postgresql-datasource,influxdb,mysql,marcusolsson-csv-datasource,frser-sqlite-datasource,redis-datasource"
+ENV GF_PLUGINS_ALLOW_LOADING_UNSIGNED_PLUGINS="prometheus,grafana-postgresql-datasource,influxdb,marcusolsson-csv-datasource,frser-sqlite-datasource,redis-datasource,loki"
 
 # Built for internal networks without internet access, so every feature that contacts the internet
 # on its own is off: plugin installs from grafana.com at startup (21 plugins by default, including
@@ -446,6 +446,9 @@ COPY --link --from=grafana-assets /usr/share/grafana/public /usr/share/grafana/p
 COPY --link --from=grafana-assets /usr/share/grafana/LICENSE /usr/share/grafana/LICENSE
 COPY --link --from=grafana-plugins /usr/share/grafana/data /usr/share/grafana/data
 COPY --from=distroless-prep /.grafana-version /.grafana-version
+# Ready-made dashboards, and the Redis data source one of them reads. Its address comes from REDIS_URL at
+# startup; the PostgreSQL ones use the data sources that are already in Grafana.
+COPY --chown=${GF_UID}:${GF_GID} msiipt/provisioning /etc/grafana/provisioning
 
 EXPOSE 3000
 

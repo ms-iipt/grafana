@@ -2160,10 +2160,43 @@ index ab3502f..3ee349e 100644
 +sigs.k8s.io/randfill v1.0.0 h1:JfjMILfT8A6RbawdsK2JXGBR5AQVfd+9TbzrlneTyrU=
 +sigs.k8s.io/randfill v1.0.0/go.mod h1:XeLlZ/jmk4i1HRopwe7/aU3H5n1zNUcX6TM94b3QxOY=
 diff --git a/pkg/datasource.go b/pkg/datasource.go
-index fee6ccd..72c38ba 100644
+index fee6ccd..b5008c0 100644
 --- a/pkg/datasource.go
 +++ b/pkg/datasource.go
-@@ -181,7 +181,7 @@ func (ds *redisDatasource) getInstance(ctx context.Context, pluginContext backen
+@@ -52,10 +52,7 @@ func (ds *redisDatasource) QueryData(ctx context.Context, req *backend.QueryData
+ 	log.DefaultLogger.Debug("QueryData", "request", req)
+ 
+ 	// Get Instance
+-	client, err := ds.getInstance(ctx, req.PluginContext)
+-	if err != nil {
+-		return nil, err
+-	}
++	client, clientErr := ds.getInstance(ctx, req.PluginContext)
+ 
+ 	// Create response struct
+ 	response := backend.NewQueryDataResponse()
+@@ -76,8 +73,18 @@ func (ds *redisDatasource) QueryData(ctx context.Context, req *backend.QueryData
+ 			continue
+ 		}
+ 
+-		// Execute query
+-		resp := query(ctx, q, client, qm)
++		// Execute query. The answer to each query says why there is no connection; an error for the whole request would hide it.
++		resp := backend.DataResponse{Error: clientErr}
++		if clientErr == nil {
++			resp = query(ctx, q, client, qm)
++		}
++
++		// Live panels only look at frames. Without one they would go on showing the last known values as if Redis still answered.
++		if resp.Error != nil && qm.Streaming && qm.StreamingDataType != "DataFrame" {
++			resp.Frames = data.Frames{data.NewFrame(qm.Command, data.NewField("#time", nil, []time.Time{time.Now()}))}
++			response.Responses[q.RefID] = resp
++			continue
++		}
+ 
+ 		// Add Time for Streaming and filter fields
+ 		if qm.Streaming && qm.StreamingDataType != "DataFrame" {
+@@ -181,7 +188,7 @@ func (ds *redisDatasource) getInstance(ctx context.Context, pluginContext backen
   *
   * @see https://github.com/mediocregopher/radix
   */
@@ -2172,6 +2205,64 @@ index fee6ccd..72c38ba 100644
  	// Parse configuration provided by grafana and create configuration for redisClient
  	config, err := createRedisClientConfig(setting)
  	if err != nil {
+diff --git a/pkg/datasource_test.go b/pkg/datasource_test.go
+index c21b8d4..f88ce52 100644
+--- a/pkg/datasource_test.go
++++ b/pkg/datasource_test.go
+@@ -254,7 +254,7 @@ func TestQueryDataWithError(t *testing.T) {
+ 	marshaled, _ := json.Marshal(dm)
+ 
+ 	// Query
+-	_, err := ds.QueryData(context.TODO(), &backend.QueryDataRequest{
++	response, err := ds.QueryData(context.TODO(), &backend.QueryDataRequest{
+ 		PluginContext: backend.PluginContext{},
+ 		Headers:       nil,
+ 		Queries: []backend.DataQuery{
+@@ -268,7 +268,8 @@ func TestQueryDataWithError(t *testing.T) {
+ 			},
+ 		},
+ 	})
+-	require.EqualError(t, err, "some_err")
++	require.NoError(t, err)
++	require.EqualError(t, response.Responses[""].Error, "some_err")
+ }
+ 
+ /**
+@@ -404,6 +405,34 @@ func TestStreamingTimeSeries(t *testing.T) {
+ 	require.LessOrEqual(t, "6.0.1", frame.Fields[1].At(0))
+ }
+ 
++/**
++ * Test Streaming while Redis does not answer
++ */
++func TestStreamingWithoutAnswer(t *testing.T) {
++	for name, errs := range map[string]struct{ instance, client error }{
++		"no connection": {instance: errors.New("no answer")},
++		"lost later":    {client: errors.New("no answer")},
++	} {
++		for dataType, frames := range map[string]int{"TimeSeries": 1, "DataFrame": 0} {
++			t.Run(name+" "+dataType, func(t *testing.T) {
++				im := fakeInstanceManager{}
++				ds := redisDatasource{&im}
++				im.On("Get", mock.Anything).Return(&instanceSettings{&testClient{err: errs.client}}, errs.instance)
++
++				marshaled, _ := json.Marshal(queryModel{Command: models.Info, Section: "server", Field: "role", Streaming: true, StreamingDataType: dataType})
++				response, err := ds.QueryData(context.TODO(), &backend.QueryDataRequest{Queries: []backend.DataQuery{{RefID: "A", JSON: marshaled}}})
++				require.NoError(t, err)
++				require.EqualError(t, response.Responses["A"].Error, "no answer")
++				require.Len(t, response.Responses["A"].Frames, frames)
++				if frames > 0 {
++					require.Len(t, response.Responses["A"].Frames[0].Fields, 1)
++					require.Equal(t, "#time", response.Responses["A"].Frames[0].Fields[0].Name)
++				}
++			})
++		}
++	}
++}
++
+ /**
+  * Test Streaming TimeSeries with Field
+  */
 diff --git a/pkg/redis-time-series.go b/pkg/redis-time-series.go
 index 7339d9d..72f60b2 100644
 --- a/pkg/redis-time-series.go

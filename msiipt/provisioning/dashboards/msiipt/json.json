@@ -1,0 +1,1333 @@
+{
+  "uid": "json-viewer",
+  "title": "JSON 데이터 조회",
+  "description": "PostgreSQL의 JSONB(JSON) 컬럼을 Key - Value, 컬럼, 그래프로 보여 주는 예시입니다. 처음에는 예제 데이터가 표시됩니다.",
+  "tags": [
+    "postgresql",
+    "json"
+  ],
+  "schemaVersion": 42,
+  "version": 1,
+  "editable": true,
+  "graphTooltip": 1,
+  "timezone": "browser",
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "link",
+      "title": "설정 방법",
+      "tooltip": "",
+      "icon": "question",
+      "url": "/d/${__dashboard.uid}?viewPanel=16",
+      "includeVars": true,
+      "keepTime": true,
+      "targetBlank": false,
+      "asDropdown": false,
+      "tags": []
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "postgres",
+        "label": "PostgreSQL",
+        "type": "datasource",
+        "query": "grafana-postgresql-datasource",
+        "refresh": 1,
+        "regex": "",
+        "multi": false,
+        "includeAll": false,
+        "current": {},
+        "options": [],
+        "hide": 0
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "SELECT name FROM (SELECT '예제 데이터' AS name, 0 AS n\nUNION ALL\nSELECT concat(n.nspname, '.', c.relname, '.', a.attname), 1\nFROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace\nWHERE a.atttypid IN ('json'::regtype, 'jsonb'::regtype) AND a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r', 'p', 'm')\n  AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND has_table_privilege(c.oid, 'select')) t ORDER BY n, name",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "source",
+        "label": "JSON 데이터",
+        "type": "query",
+        "query": "SELECT name FROM (SELECT '예제 데이터' AS name, 0 AS n\nUNION ALL\nSELECT concat(n.nspname, '.', c.relname, '.', a.attname), 1\nFROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace\nWHERE a.atttypid IN ('json'::regtype, 'jsonb'::regtype) AND a.attnum > 0 AND NOT a.attisdropped AND c.relkind IN ('r', 'p', 'm')\n  AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND has_table_privilege(c.oid, 'select')) t ORDER BY n, name",
+        "description": "JSONB 또는 JSON 컬럼이 있는 테이블 목록입니다. '스키마.테이블.컬럼'으로 표시됩니다.",
+        "hide": 0,
+        "options": [],
+        "current": {
+          "text": "예제 데이터",
+          "value": "예제 데이터"
+        },
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "SELECT name FROM (\n  SELECT 'ts' AS name, 0 AS n WHERE ${source:sqlstring} = '예제 데이터'\n  UNION ALL\n  SELECT '사용 안 함', 1\n  UNION ALL\n  SELECT t.attname, CASE WHEN EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indkey[0] = t.attnum) THEN 0 ELSE 2 END\n  FROM pg_attribute j JOIN pg_class c ON c.oid = j.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute t ON t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped AND t.atttypid IN ('timestamp'::regtype, 'timestamptz'::regtype)\n  WHERE concat(n.nspname, '.', c.relname, '.', j.attname) = ${source:sqlstring} AND NOT j.attisdropped\n) o ORDER BY n, name",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "time",
+        "label": "시간 컬럼",
+        "type": "query",
+        "query": "SELECT name FROM (\n  SELECT 'ts' AS name, 0 AS n WHERE ${source:sqlstring} = '예제 데이터'\n  UNION ALL\n  SELECT '사용 안 함', 1\n  UNION ALL\n  SELECT t.attname, CASE WHEN EXISTS (SELECT 1 FROM pg_index i WHERE i.indrelid = c.oid AND i.indkey[0] = t.attnum) THEN 0 ELSE 2 END\n  FROM pg_attribute j JOIN pg_class c ON c.oid = j.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute t ON t.attrelid = c.oid AND t.attnum > 0 AND NOT t.attisdropped AND t.atttypid IN ('timestamp'::regtype, 'timestamptz'::regtype)\n  WHERE concat(n.nspname, '.', c.relname, '.', j.attname) = ${source:sqlstring} AND NOT j.attisdropped\n) o ORDER BY n, name",
+        "description": "시간 범위를 적용할 컬럼입니다. Index가 있는 컬럼을 먼저 선택합니다. '사용 안 함'이면 시간과 관계없이 조회합니다.",
+        "hide": 0,
+        "options": [],
+        "current": {},
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "SELECT 'SELECT n::text AS id, ts, jsonb_build_object(''service'', service, ''level'', level, ''message'', message, ''duration_ms'', ms,\n  ''user'', jsonb_build_object(''id'', ''u'' || (1000 + n % 17), ''dept'', (ARRAY[''영업'', ''운영'', ''개발''])[1 + n % 3]),\n  ''request'', jsonb_build_object(''method'', (ARRAY[''GET'', ''POST''])[1 + n % 2], ''path'', ''/'' || split_part(service, ''-'', 1) || ''s'', ''status'', CASE level WHEN ''ERROR'' THEN 500 ELSE 200 END),\n  ''tags'', jsonb_build_array(''web'', (ARRAY[''kr'', ''us''])[1 + (n / 3) % 2])) AS doc\nFROM (SELECT n, to_timestamp(' || '$' || '__unixEpochTo()' || ' - (n - 1) * (' || '$' || '__unixEpochTo()' || ' - ' || '$' || '__unixEpochFrom()' || ') / 300.0) AS ts, (ARRAY[''order-api'', ''payment-api'', ''user-api''])[1 + (n * 7) % 3] AS service,\n    CASE WHEN n % 29 = 0 THEN ''ERROR'' WHEN n % 11 = 0 THEN ''WARN'' ELSE ''INFO'' END AS level,\n    CASE WHEN n % 29 = 0 THEN ''응답 시간 초과'' WHEN n % 11 = 0 THEN ''재시도 후 성공'' ELSE ''처리 완료'' END AS message,\n    round((80 + 60 * sin(n / 15.0) + (n * 37) % 50 + CASE WHEN n % 29 = 0 THEN 900 ELSE 0 END)::numeric) AS ms\n  FROM generate_series(1, 300) AS n) g' WHERE ${source:sqlstring} = '예제 데이터'\nUNION ALL\nSELECT CASE WHEN t.attname IS NULL\n  THEN format('SELECT concat(t.tableoid, t.ctid) AS id, NULL::timestamptz AS ts, t.%1$I::jsonb AS doc FROM %2$I.%3$I t WHERE t.%1$I IS NOT NULL', j.attname, n.nspname, c.relname)\n  ELSE format('SELECT concat(t.tableoid, t.ctid) AS id, t.%1$I::timestamptz AS ts, t.%3$I::jsonb AS doc FROM %4$I.%5$I t WHERE t.%3$I IS NOT NULL AND t.%1$I BETWEEN to_timestamp(' || '$' || '__unixEpochFrom())::%2$s AND to_timestamp(' || '$' || '__unixEpochTo())::%2$s ORDER BY t.%1$I DESC',\n    t.attname, format_type(t.atttypid, NULL), j.attname, n.nspname, c.relname) END\nFROM pg_attribute j JOIN pg_class c ON c.oid = j.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_attribute t ON t.attrelid = c.oid AND t.attname = ${time:sqlstring} AND NOT t.attisdropped\nWHERE concat(n.nspname, '.', c.relname, '.', j.attname) = ${source:sqlstring} AND NOT j.attisdropped",
+        "refresh": 1,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "data",
+        "label": "",
+        "type": "query",
+        "query": "SELECT 'SELECT n::text AS id, ts, jsonb_build_object(''service'', service, ''level'', level, ''message'', message, ''duration_ms'', ms,\n  ''user'', jsonb_build_object(''id'', ''u'' || (1000 + n % 17), ''dept'', (ARRAY[''영업'', ''운영'', ''개발''])[1 + n % 3]),\n  ''request'', jsonb_build_object(''method'', (ARRAY[''GET'', ''POST''])[1 + n % 2], ''path'', ''/'' || split_part(service, ''-'', 1) || ''s'', ''status'', CASE level WHEN ''ERROR'' THEN 500 ELSE 200 END),\n  ''tags'', jsonb_build_array(''web'', (ARRAY[''kr'', ''us''])[1 + (n / 3) % 2])) AS doc\nFROM (SELECT n, to_timestamp(' || '$' || '__unixEpochTo()' || ' - (n - 1) * (' || '$' || '__unixEpochTo()' || ' - ' || '$' || '__unixEpochFrom()' || ') / 300.0) AS ts, (ARRAY[''order-api'', ''payment-api'', ''user-api''])[1 + (n * 7) % 3] AS service,\n    CASE WHEN n % 29 = 0 THEN ''ERROR'' WHEN n % 11 = 0 THEN ''WARN'' ELSE ''INFO'' END AS level,\n    CASE WHEN n % 29 = 0 THEN ''응답 시간 초과'' WHEN n % 11 = 0 THEN ''재시도 후 성공'' ELSE ''처리 완료'' END AS message,\n    round((80 + 60 * sin(n / 15.0) + (n * 37) % 50 + CASE WHEN n % 29 = 0 THEN 900 ELSE 0 END)::numeric) AS ms\n  FROM generate_series(1, 300) AS n) g' WHERE ${source:sqlstring} = '예제 데이터'\nUNION ALL\nSELECT CASE WHEN t.attname IS NULL\n  THEN format('SELECT concat(t.tableoid, t.ctid) AS id, NULL::timestamptz AS ts, t.%1$I::jsonb AS doc FROM %2$I.%3$I t WHERE t.%1$I IS NOT NULL', j.attname, n.nspname, c.relname)\n  ELSE format('SELECT concat(t.tableoid, t.ctid) AS id, t.%1$I::timestamptz AS ts, t.%3$I::jsonb AS doc FROM %4$I.%5$I t WHERE t.%3$I IS NOT NULL AND t.%1$I BETWEEN to_timestamp(' || '$' || '__unixEpochFrom())::%2$s AND to_timestamp(' || '$' || '__unixEpochTo())::%2$s ORDER BY t.%1$I DESC',\n    t.attname, format_type(t.atttypid, NULL), j.attname, n.nspname, c.relname) END\nFROM pg_attribute j JOIN pg_class c ON c.oid = j.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN pg_attribute t ON t.attrelid = c.oid AND t.attname = ${time:sqlstring} AND NOT t.attisdropped\nWHERE concat(n.nspname, '.', c.relname, '.', j.attname) = ${source:sqlstring} AND NOT j.attisdropped",
+        "description": "",
+        "hide": 2,
+        "options": [],
+        "current": {},
+        "skipUrlSync": true,
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "find",
+        "label": "검색",
+        "type": "textbox",
+        "query": "",
+        "description": "JSON 전체에서 이 문자열이 포함된 문서만 조회합니다.",
+        "hide": 0,
+        "options": [],
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      },
+      {
+        "name": "limit",
+        "label": "최대 건수",
+        "type": "custom",
+        "query": "100, 500, 1000, 5000",
+        "description": "가장 최근 문서부터 이 건수까지만 조회합니다.",
+        "hide": 0,
+        "options": [],
+        "current": {
+          "text": "500",
+          "value": "500"
+        },
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), tree AS (  -- 안쪽 Key까지 펼치기: request.path\n  SELECT d.id, d.ts, e.key, e.value FROM docs d, jsonb_each(CASE jsonb_typeof(d.doc) WHEN 'object' THEN d.doc ELSE jsonb_build_object('(값)', d.doc) END) e\n  UNION ALL\n  SELECT t.id, t.ts, t.key || '.' || e.key, e.value FROM tree t, jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) e\n), pairs AS (\n  SELECT id, ts, key, value #>> '{}' AS value, jsonb_typeof(value) AS type FROM tree WHERE jsonb_typeof(value) <> 'object' OR value = '{}'\n)\nSELECT key FROM pairs GROUP BY 1 ORDER BY key <> 'level', count(DISTINCT value) NOT BETWEEN 2 AND 20, count(*) DESC, count(DISTINCT value), 1",
+        "refresh": 2,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "key",
+        "label": "분석할 Key",
+        "type": "query",
+        "query": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), tree AS (  -- 안쪽 Key까지 펼치기: request.path\n  SELECT d.id, d.ts, e.key, e.value FROM docs d, jsonb_each(CASE jsonb_typeof(d.doc) WHEN 'object' THEN d.doc ELSE jsonb_build_object('(값)', d.doc) END) e\n  UNION ALL\n  SELECT t.id, t.ts, t.key || '.' || e.key, e.value FROM tree t, jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) e\n), pairs AS (\n  SELECT id, ts, key, value #>> '{}' AS value, jsonb_typeof(value) AS type FROM tree WHERE jsonb_typeof(value) <> 'object' OR value = '{}'\n)\nSELECT key FROM pairs GROUP BY 1 ORDER BY key <> 'level', count(DISTINCT value) NOT BETWEEN 2 AND 20, count(*) DESC, count(DISTINCT value), 1",
+        "description": "'값 분포'와 '건수 추이'에 표시할 Key입니다.",
+        "hide": 0,
+        "options": [],
+        "current": {},
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "datasource": {
+          "type": "grafana-postgresql-datasource",
+          "uid": "${postgres}"
+        },
+        "definition": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), tree AS (  -- 안쪽 Key까지 펼치기: request.path\n  SELECT d.id, d.ts, e.key, e.value FROM docs d, jsonb_each(CASE jsonb_typeof(d.doc) WHEN 'object' THEN d.doc ELSE jsonb_build_object('(값)', d.doc) END) e\n  UNION ALL\n  SELECT t.id, t.ts, t.key || '.' || e.key, e.value FROM tree t, jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) e\n), pairs AS (\n  SELECT id, ts, key, value #>> '{}' AS value, jsonb_typeof(value) AS type FROM tree WHERE jsonb_typeof(value) <> 'object' OR value = '{}'\n)\nSELECT key FROM pairs WHERE type = 'number' GROUP BY 1 ORDER BY count(*) DESC, count(DISTINCT value) DESC, 1",
+        "refresh": 2,
+        "regex": "",
+        "sort": 0,
+        "allowCustomValue": false,
+        "name": "number",
+        "label": "숫자 Key",
+        "type": "query",
+        "query": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), tree AS (  -- 안쪽 Key까지 펼치기: request.path\n  SELECT d.id, d.ts, e.key, e.value FROM docs d, jsonb_each(CASE jsonb_typeof(d.doc) WHEN 'object' THEN d.doc ELSE jsonb_build_object('(값)', d.doc) END) e\n  UNION ALL\n  SELECT t.id, t.ts, t.key || '.' || e.key, e.value FROM tree t, jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) e\n), pairs AS (\n  SELECT id, ts, key, value #>> '{}' AS value, jsonb_typeof(value) AS type FROM tree WHERE jsonb_typeof(value) <> 'object' OR value = '{}'\n)\nSELECT key FROM pairs WHERE type = 'number' GROUP BY 1 ORDER BY count(*) DESC, count(DISTINCT value) DESC, 1",
+        "description": "'추이' 그래프에 표시할 숫자 Key입니다.",
+        "hide": 0,
+        "options": [],
+        "current": {},
+        "multi": false,
+        "includeAll": false
+      },
+      {
+        "name": "doc",
+        "label": "",
+        "type": "textbox",
+        "query": "",
+        "description": "",
+        "hide": 2,
+        "options": [],
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "조회 건수",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 3
+      },
+      "description": "조건에 맞는 문서(행) 수입니다. '최대 건수'까지만 조회하며, 이 화면의 모든 패널은 이 문서들을 대상으로 합니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), tree AS (  -- 안쪽 Key까지 펼치기: request.path\n  SELECT d.id, d.ts, e.key, e.value FROM docs d, jsonb_each(CASE jsonb_typeof(d.doc) WHEN 'object' THEN d.doc ELSE jsonb_build_object('(값)', d.doc) END) e\n  UNION ALL\n  SELECT t.id, t.ts, t.key || '.' || e.key, e.value FROM tree t, jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) e\n), pairs AS (\n  SELECT id, ts, key, value #>> '{}' AS value, jsonb_typeof(value) AS type FROM tree WHERE jsonb_typeof(value) <> 'object' OR value = '{}'\n)\nSELECT (SELECT count(*) FROM docs) AS docs, (SELECT count(DISTINCT key) FROM pairs) AS keys,\n  (SELECT (extract(epoch FROM max(ts)) * 1000)::bigint FROM docs) AS newest, (SELECT avg(octet_length(doc::text)) FROM docs) AS size"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "-",
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^docs$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 32
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Key 수",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 3
+      },
+      "description": "문서에 있는 Key의 종류입니다. 안쪽 Key는 request.path처럼 점으로 이어 표시합니다.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "-",
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^keys$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 32
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "최근 데이터",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 3
+      },
+      "description": "조회한 문서 중 가장 최근 시각입니다.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "-",
+          "unit": "dateTimeFromNow",
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "null+nan",
+                "result": {
+                  "text": "-",
+                  "index": 9
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^newest$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 32
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "평균 크기",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 3
+      },
+      "description": "문서 1건의 평균 크기입니다.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 1
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "noValue": "-",
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^size$/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "value",
+        "orientation": "auto",
+        "wideLayout": true,
+        "showPercentChange": false,
+        "text": {
+          "valueSize": 32
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "row",
+      "title": "문서 1건을 Key - Value로 보기",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 3,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "문서 목록",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 13,
+        "h": 13
+      },
+      "description": "조회한 문서 목록입니다. 행을 클릭하면 오른쪽에 해당 문서의 Key - Value가 표시됩니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n)\nSELECT id, ts AS \"시각\", doc AS \"JSON\" FROM docs"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "inspect": false,
+            "minWidth": 90
+          },
+          "noValue": "데이터가 없습니다. 위쪽의 JSON 데이터와 시간 범위를 확인하세요.",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "시각"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 160
+              },
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "JSON"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 200
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "시각|JSON"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Key - Value로 보기",
+                    "url": "/d/json-viewer?${postgres:queryparam}&${source:queryparam}&${time:queryparam}&${find:queryparam}&${limit:queryparam}&${key:queryparam}&${number:queryparam}&${__url_time_range}&var-doc=${__data.fields.id}"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "id"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "viz": true
+                }
+              },
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Key - Value",
+      "gridPos": {
+        "x": 13,
+        "y": 4,
+        "w": 11,
+        "h": 13
+      },
+      "description": "왼쪽 목록에서 클릭한 문서입니다. 선택하지 않으면 가장 최근 문서를 표시합니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), chosen AS (  -- 목록에서 클릭한 문서, 없으면 첫 번째 문서\n  SELECT doc FROM docs ORDER BY id = ${doc:sqlstring} DESC, ts DESC NULLS LAST LIMIT 1\n), tree AS (\n  SELECT ''::text AS key, doc AS value, ARRAY[]::int[] AS place FROM chosen\n  UNION ALL\n  SELECT t.key || e.key, e.value, t.place || e.n::int\n  FROM tree t, LATERAL (\n    SELECT CASE WHEN t.key = '' THEN '' ELSE '.' END || o.key AS key, o.value, o.n FROM jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) WITH ORDINALITY AS o(key, value, n)\n    UNION ALL\n    SELECT '[' || a.n - 1 || ']', a.value, a.n FROM jsonb_array_elements(CASE jsonb_typeof(t.value) WHEN 'array' THEN t.value ELSE '[]' END) WITH ORDINALITY AS a(value, n)\n  ) e\n)\nSELECT key AS \"Key\", coalesce(value #>> '{}', 'null') AS \"Value\", jsonb_typeof(value) AS \"Type\"\nFROM tree WHERE jsonb_typeof(value) NOT IN ('object', 'array') OR value IN ('{}', '[]') ORDER BY place"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "inspect": false,
+            "minWidth": 90
+          },
+          "noValue": "데이터가 없습니다",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Key"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Value"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 140
+              },
+              {
+                "id": "custom.wrapText",
+                "value": true
+              },
+              {
+                "id": "custom.inspect",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Type"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Key를 컬럼으로 펼쳐 보기",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Key별 컬럼",
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 9
+      },
+      "description": "최상위 Key를 컬럼으로 펼친 표입니다. 패널 편집 화면의 Transformations → Extract fields(필드 추출)로 만들었으며, 표시할 Key는 자동으로 정해집니다.",
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Dashboard --"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "datasource",
+            "uid": "-- Dashboard --"
+          },
+          "panelId": 6
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "inspect": false,
+            "minWidth": 90
+          },
+          "noValue": "데이터가 없습니다",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "시각"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 160
+              },
+              {
+                "id": "unit",
+                "value": "dateTimeAsIso"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": []
+      },
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "JSON",
+            "format": "json",
+            "replace": false,
+            "keepTime": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "id": true,
+              "JSON": true
+            },
+            "indexByName": {},
+            "renameByName": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Key 분석",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 11,
+      "type": "table",
+      "title": "Key 목록",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 11
+      },
+      "description": "조회한 문서에 있는 모든 Key입니다. 포함 비율은 해당 Key가 있는 문서의 비율입니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), tree AS (  -- 안쪽 Key까지 펼치기: request.path\n  SELECT d.id, d.ts, e.key, e.value FROM docs d, jsonb_each(CASE jsonb_typeof(d.doc) WHEN 'object' THEN d.doc ELSE jsonb_build_object('(값)', d.doc) END) e\n  UNION ALL\n  SELECT t.id, t.ts, t.key || '.' || e.key, e.value FROM tree t, jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) e\n), pairs AS (\n  SELECT id, ts, key, value #>> '{}' AS value, jsonb_typeof(value) AS type FROM tree WHERE jsonb_typeof(value) <> 'object' OR value = '{}'\n)\nSELECT key AS \"Key\", string_agg(DISTINCT type, ', ') AS \"Type\", 100.0 * count(DISTINCT id) / nullif((SELECT count(*) FROM docs), 0) AS \"포함 비율\", count(DISTINCT value) AS \"값 종류\", min(left(value, 80)) AS \"예시\"\nFROM pairs GROUP BY 1 ORDER BY 3 DESC, 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "filterable": false,
+            "inspect": false,
+            "minWidth": 90
+          },
+          "noValue": "데이터가 없습니다",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/.*/"
+            },
+            "properties": [
+              {
+                "id": "noValue",
+                "value": "-"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Key"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Type"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 75
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "포함 비율"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "값 종류"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "예시"
+            },
+            "properties": [
+              {
+                "id": "custom.minWidth",
+                "value": 110
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": []
+      }
+    },
+    {
+      "id": 12,
+      "type": "bargauge",
+      "title": "$key 값 분포",
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 11
+      },
+      "description": "위쪽의 '분석할 Key'에서 선택한 Key의 값별 건수입니다. 상위 15개만 표시합니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), tree AS (  -- 안쪽 Key까지 펼치기: request.path\n  SELECT d.id, d.ts, e.key, e.value FROM docs d, jsonb_each(CASE jsonb_typeof(d.doc) WHEN 'object' THEN d.doc ELSE jsonb_build_object('(값)', d.doc) END) e\n  UNION ALL\n  SELECT t.id, t.ts, t.key || '.' || e.key, e.value FROM tree t, jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) e\n), pairs AS (\n  SELECT id, ts, key, value #>> '{}' AS value, jsonb_typeof(value) AS type FROM tree WHERE jsonb_typeof(value) <> 'object' OR value = '{}'\n)\nSELECT left(coalesce(value, 'null'), 40) AS name, count(*) AS value FROM pairs WHERE key = ${key:sqlstring} GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 15"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "unit": "short",
+          "min": 0,
+          "noValue": "데이터가 없습니다",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true,
+          "limit": 15
+        },
+        "displayMode": "basic",
+        "orientation": "horizontal",
+        "valueMode": "text",
+        "namePlacement": "left",
+        "showUnfilled": false,
+        "textMode": "value_and_name",
+        "sizing": "manual",
+        "minVizHeight": 16,
+        "maxVizHeight": 22,
+        "minVizWidth": 8,
+        "text": {
+          "titleSize": 12,
+          "valueSize": 13
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "$key별 건수 추이",
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 12,
+        "h": 9
+      },
+      "description": "'분석할 Key'의 값별 건수 추이입니다. 상위 5개 외에는 '기타'로 묶습니다. 시간 컬럼을 선택해야 표시됩니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), tree AS (  -- 안쪽 Key까지 펼치기: request.path\n  SELECT d.id, d.ts, e.key, e.value FROM docs d, jsonb_each(CASE jsonb_typeof(d.doc) WHEN 'object' THEN d.doc ELSE jsonb_build_object('(값)', d.doc) END) e\n  UNION ALL\n  SELECT t.id, t.ts, t.key || '.' || e.key, e.value FROM tree t, jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) e\n), pairs AS (\n  SELECT id, ts, key, value #>> '{}' AS value, jsonb_typeof(value) AS type FROM tree WHERE jsonb_typeof(value) <> 'object' OR value = '{}'\n), top AS (\n  SELECT value FROM pairs WHERE key = ${key:sqlstring} GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 5\n)\nSELECT $__timeGroupAlias(ts, $__interval, 0), CASE WHEN value IN (SELECT value FROM top) THEN left(value, 40) ELSE '기타' END AS metric, count(*) AS value\nFROM pairs WHERE key = ${key:sqlstring} AND ts IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2"
+        }
+      ],
+      "interval": "1m",
+      "maxDataPoints": 60,
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "noValue": "시간 컬럼을 선택하세요",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisBorderShow": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "INFO"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "WARN"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ERROR"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "$number 추이",
+      "gridPos": {
+        "x": 12,
+        "y": 39,
+        "w": 12,
+        "h": 9
+      },
+      "description": "위쪽의 '숫자 Key'에서 선택한 Key의 추이입니다. 시간 컬럼을 선택해야 표시됩니다.",
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "${postgres}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "${postgres}"
+          },
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "WITH RECURSIVE docs AS (  -- 조회할 문서. id는 행의 위치, doc이 JSON\n  SELECT id, ts, doc FROM (${data:raw}) t\n  WHERE ${find:sqlstring} = '' OR doc::text ILIKE '%' || ${find:sqlstring} || '%'\n  LIMIT ${limit:raw}\n), tree AS (  -- 안쪽 Key까지 펼치기: request.path\n  SELECT d.id, d.ts, e.key, e.value FROM docs d, jsonb_each(CASE jsonb_typeof(d.doc) WHEN 'object' THEN d.doc ELSE jsonb_build_object('(값)', d.doc) END) e\n  UNION ALL\n  SELECT t.id, t.ts, t.key || '.' || e.key, e.value FROM tree t, jsonb_each(CASE jsonb_typeof(t.value) WHEN 'object' THEN t.value ELSE '{}' END) e\n), pairs AS (\n  SELECT id, ts, key, value #>> '{}' AS value, jsonb_typeof(value) AS type FROM tree WHERE jsonb_typeof(value) <> 'object' OR value = '{}'\n)\nSELECT $__timeGroupAlias(ts, $__interval), avg(value::numeric) AS \"평균\", max(value::numeric) AS \"최고\"\nFROM pairs WHERE key = ${number:sqlstring} AND type = 'number' AND ts IS NOT NULL GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "interval": "1m",
+      "maxDataPoints": 60,
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "시간 컬럼과 숫자 Key를 선택하세요",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "auto",
+            "axisBorderShow": false,
+            "spanNulls": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "평균"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최고"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "dark-orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "type": "row",
+      "title": "설정 방법",
+      "collapsed": true,
+      "panels": [
+        {
+          "id": 16,
+          "type": "text",
+          "title": "",
+          "gridPos": {
+            "x": 0,
+            "y": 49,
+            "w": 24,
+            "h": 21
+          },
+          "transparent": true,
+          "options": {
+            "mode": "markdown",
+            "content": "#### 내 데이터로 바꾸기\n1. **PostgreSQL**에서 DB를 선택합니다.\n2. **JSON 데이터**에서 테이블과 컬럼을 선택합니다. JSONB 또는 JSON 컬럼이 있고 조회 권한이 있는 테이블만 표시됩니다.\n3. **시간 컬럼**을 선택합니다. 데이터가 많은 테이블이라면 Index가 있는 컬럼을 사용하세요.\n\n이 상태를 저장하려면 오른쪽 위 **Edit**(편집)을 누르고 **Save as copy**(사본으로 저장)로 저장합니다.\n\n#### 직접 패널을 만들 때 쓰는 SQL\n`app_log` 테이블의 `detail` 컬럼에 JSON이 있는 경우입니다.\n\n| 목적 | SQL |\n| --- | --- |\n| 값 꺼내기 | `detail->>'level'` |\n| 안쪽 값 꺼내기 | `detail#>>'{request,path}'` |\n| 숫자로 변환 | `(detail->>'duration_ms')::numeric` |\n| 조건 검색 | `WHERE detail @> '{\"level\": \"ERROR\"}'` |\n| Key - Value로 펼치기 | `SELECT key, value FROM app_log, jsonb_each_text(detail)` |\n| 배열 펼치기 | `SELECT jsonb_array_elements_text(detail->'tags') FROM app_log` |\n\n`@>` 조건은 아래 Index를 만들면 빨라집니다.\n\n```sql\nCREATE INDEX ON app_log USING gin (detail jsonb_path_ops);\n```\n\n#### SQL 없이 컬럼으로 펼치기\n패널 편집 화면의 **Transformations**(변환)에서 **Extract fields**(필드 추출)를 추가하고, **Source**에 JSON 컬럼, **Format**에 JSON을 선택합니다. 이 대시보드의 'Key별 컬럼' 패널이 이 방법으로 만든 예시입니다."
+          }
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 1
+      }
+    }
+  ],
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "refresh": ""
+}

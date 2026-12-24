@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Builds docker.io/msiipt/grafana the way 13.4.0-fix was built. Steps, in order:
+# Builds docker.io/msiipt/grafana the way 13.4.1-fix was built. Steps, in order:
 #   backend   Go binary for linux/amd64                      -> bin/linux/amd64/grafana
 #   frontend  frontend bundle, built for the host CPU         -> dist/frontend
 #   plugins   bundled plugins from msiipt/plugins.tsv         -> data/plugins-bundled
 #   targz     release tarball of the three above              -> dist/grafana_<VERSION>_local_linux_amd64.tar.gz
-#   image     final-distroless image, tagged <VERSION>-<PATCH> (13.4.0-fix)
+#   image     final-distroless image, tagged <VERSION>-<PATCH> (13.4.1-fix)
 #   export    image file for the air-gapped server, after two gates: none of this machine's paths in
 #             the image, and Trivy CRITICAL/HIGH/secrets at 0
 #                                                             -> dist/msiipt-grafana-<VERSION>-<PATCH>/
@@ -14,11 +14,11 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
-VERSION="${VERSION:-13.4.0}"
+VERSION="${VERSION:-13.4.1}"
 PATCH="${PATCH:-fix}"
 # Upstream release commit the build is based on: embedded as the version's commit, and the source of
 # SOURCE_DATE_EPOCH. Keep the Dockerfile's org.opencontainers.image.version/revision labels in step.
-RELEASE_COMMIT="${RELEASE_COMMIT:-4382f47d9e675888cc1d547a3c6dd559b255a358}"
+RELEASE_COMMIT="${RELEASE_COMMIT:-fe71560c5b99cec28dd57b2ebd72aae7bdd6212b}"
 IMAGE="${IMAGE:-docker.io/msiipt/grafana}"
 P="${PODMAN:-$(command -v podman || echo /opt/podman/bin/podman)}"
 TRIVY="${TRIVY:-trivy}"
@@ -77,7 +77,10 @@ export_image() {
   GODEBUG=http2client=0 "$TRIVY" image --quiet --timeout 15m --input "$BUNDLE/$FILE" --scanners vuln,secret --severity CRITICAL,HIGH --exit-code 1
   gzip -6 "$BUNDLE/$FILE"
   (cd "$BUNDLE" && shasum -a 256 "$FILE.gz" > "$FILE.gz.sha256")
-  cp msiipt/deploy/docker-compose.yml "$BUNDLE/"
+  cp msiipt/deploy/docker-compose.yml msiipt/deploy/README.md msiipt/deploy/GUIDE.md "$BUNDLE/"
+  # The image has them too. The files are for importing a dashboard again after changing it.
+  mkdir -p "$BUNDLE/dashboards"
+  cp msiipt/provisioning/dashboards/msiipt/*.json "$BUNDLE/dashboards/"
   grep -q "image: $IMAGE:$VERSION-$PATCH" "$BUNDLE/docker-compose.yml" ||
     echo "WARNING: update the image line in msiipt/deploy/docker-compose.yml to $IMAGE:$VERSION-$PATCH" >&2
   ls -la "$BUNDLE"

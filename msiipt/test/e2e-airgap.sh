@@ -2,11 +2,12 @@
 # Air-gapped end-to-end check. Runs the plugin and datasource checks in e2e-checks.inc, while the
 # pod sits on a podman network with no route to the internet; the host reaches Grafana through a
 # relay container. A tcpdump sidecar in the pod records every DNS query and every packet leaving the
-# pod's subnet, so any outbound call by Grafana shows up, even one that fails.
-# Usage: e2e-airgap.sh <image> [idle_seconds]
+# pod's subnet, so any outbound call by Grafana shows up, even one that fails. A browser opens every page in
+# the menu (browser/pw-menu.js), which also triggers the calls Grafana only makes for a page.
+# Usage: e2e-airgap.sh [image, default docker.io/msiipt/grafana:13.4.1-fix] [idle seconds, default 90]
 set -uo pipefail
 
-IMAGE="$1"
+IMAGE="${1:-docker.io/msiipt/grafana:13.4.1-fix}"
 IDLE="${2:-90}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SP="${WORK:-${TMPDIR:-/tmp}/msiipt-work/test}"
@@ -19,16 +20,21 @@ POD_IP=10.89.77.10
 PORT=13000
 BASE="http://127.0.0.1:${PORT}"
 AUTH="admin:admin"
-EXPECT="elasticsearch=valid grafana-advisor-app=valid grafana-clock-panel=valid marcusolsson-treemap-panel=valid prometheus=unsigned grafana-postgresql-datasource=unsigned influxdb=unsigned mysql=unsigned marcusolsson-csv-datasource=unsigned frser-sqlite-datasource=unsigned redis-datasource=unsigned vonage-status-panel=valid grafana-metricsdrilldown-app=valid canvas=valid marcusolsson-dynamictext-panel=valid volkovlabs-echarts-panel=valid volkovlabs-variable-panel=valid marcusolsson-calendar-panel=valid andrewbmchugh-flow-panel=valid"
-NEW_PLUGINS="vonage-status-panel grafana-metricsdrilldown-app canvas marcusolsson-dynamictext-panel volkovlabs-echarts-panel volkovlabs-variable-panel marcusolsson-calendar-panel andrewbmchugh-flow-panel"
+export PW_EXE="${PW_EXE:-$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-mac-arm64/chrome-headless-shell 2>/dev/null | tail -1)}"
+PLAYWRIGHT_CORE="${PLAYWRIGHT_CORE:-$SP/pw/node_modules/playwright-core}"
+[ -d "$PLAYWRIGHT_CORE" ] || npm install --prefix "$SP/pw" --ignore-scripts --no-audit --no-fund --silent playwright-core
+# id=signature. A plugin that build/plugins.sh rebuilt has lost its signature.
+EXPECT=$(awk -F'\t' '!/^#/ && NF { print $1 ($4 == "-" ? "=valid" : "=unsigned") }' "$HERE/../plugins.tsv")
 
 pass=0; fail=0
 check() { if [ "$2" -eq 0 ]; then echo "PASS  $1  $3"; pass=$((pass+1)); else echo "FAIL  $1  $3"; fail=$((fail+1)); fi; }
 api() { curl -sS -u "$AUTH" -H 'Content-Type: application/json' "$@" 2>/dev/null; }
-cleanup() { $P rm -f gf-airgap-relay >/dev/null 2>&1; $P pod rm -f "$POD" >/dev/null 2>&1; }
+cleanup() { $P rm -f gf-airgap-relay >/dev/null 2>&1; $P pod rm -f "$POD" >/dev/null 2>&1; $P network rm -f "$NET" >/dev/null 2>&1; }
 
 cleanup
-$P network exists "$NET" || $P network create --internal --subnet "$SUBNET" "$NET" >/dev/null
+# A bridge name of its own: podman keeps "forwarding = 0" for the interface of an internal network, and a later
+# network that gets the same podmanN name would then be unreachable from the host.
+$P network create --internal --interface-name "$NET" --subnet "$SUBNET" "$NET" >/dev/null
 $P pod create --name "$POD" --network "$NET" --ip "$POD_IP" >/dev/null || { echo "FAIL  pod create"; exit 1; }
 
 # Loopback traffic (Grafana <-> Redis, Grafana <-> its plugins), traffic to the relay and link-local
@@ -67,7 +73,7 @@ for i in $(seq 1 100); do
   [ "$($P inspect -f '{{.State.Status}}' gf-e2e-grafana 2>/dev/null)" != "running" ] && { echo "FAIL  grafana exited"; $P logs --tail 30 gf-e2e-grafana; cleanup; exit 1; }
   sleep 3
 done
-echo "$health" | jq -e '.database=="ok" and .version=="13.4.0"' >/dev/null 2>&1
+echo "$health" | jq -e '.database=="ok" and .version=="13.4.1"' >/dev/null 2>&1
 check "health" $? "after $(( $(date +%s) - START ))s $(echo "$health" | jq -c . 2>/dev/null)"
 
 user=$(api "$BASE/api/user")
@@ -87,15 +93,17 @@ extra=$(echo "$plugins" | jq -r --argjson ids "$ids_json" '[.[] | select(.id as 
 [ -z "$extra" ]
 check "no plugins beyond the bundled $(echo "$ids_json" | jq length)" $? "${extra:-none}"
 missing=""
-for id in $NEW_PLUGINS; do
+for id in $(echo "$ids_json" | jq -r '.[]'); do
   c=$(curl -sS -o /dev/null -u "$AUTH" -w '%{http_code}' "$BASE/public/plugins/$id/module.js" 2>/dev/null)
   [ "$c" = "200" ] || missing="$missing $id=$c"
 done
 [ -z "$missing" ]
-check "frontend module.js served for the 8 new plugins" $? "${missing:-all 200}"
-md=$(api "$BASE/api/plugins/grafana-metricsdrilldown-app/settings")
-echo "$md" | jq -e '.enabled==true' >/dev/null 2>&1
-check "metrics drilldown app enabled" $? "enabled=$(echo "$md" | jq -r .enabled 2>/dev/null)"
+check "frontend module.js served for every plugin" $? "${missing:-all 200}"
+for id in grafana-metricsdrilldown-app grafana-lokiexplore-app; do
+  md=$(api "$BASE/api/plugins/$id/settings")
+  echo "$md" | jq -e '.enabled==true' >/dev/null 2>&1
+  check "$id enabled" $? "enabled=$(echo "$md" | jq -r .enabled 2>/dev/null)"
+done
 perrs=$(api "$BASE/api/plugins/errors")
 [ "$(echo "$perrs" | jq 'length' 2>/dev/null)" = "0" ]
 check "no plugin load errors" $? "$(echo "$perrs" | jq -c . 2>/dev/null | cut -c1-200)"
@@ -138,6 +146,10 @@ check "plugin catalog proxy fails fast" $? "HTTP=$code ${tt}s"
 a=$(curl -sS -o /dev/null -u "$AUTH" -w '%{http_code} %{content_type} %{time_total}' "$BASE/avatar/46d229b033af06a191ff2267bca9ae56" 2>/dev/null)
 echo "$a" | grep -q '^200 image/'
 check "avatar served locally" $? "$a"
+
+(cd "$HERE/browser" && node pw-menu.js "$PLAYWRIGHT_CORE" "$BASE") 2>&1 | tee "$SP/e2e-airgap-menu.log"
+pass=$((pass + $(grep -c '^PASS' "$SP/e2e-airgap-menu.log"))); fail=$((fail + $(grep -c '^FAIL' "$SP/e2e-airgap-menu.log")))
+grep -qE '^(PASS|FAIL)' "$SP/e2e-airgap-menu.log" || { echo "FAIL  browser run"; fail=$((fail+1)); }
 
 # Background jobs run after startup; give them time before reading the capture.
 echo "INFO  idling ${IDLE}s for background jobs"

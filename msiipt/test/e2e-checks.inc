@@ -12,8 +12,6 @@ uid=$(create_ds '{"name":"e2e-prom","type":"prometheus","access":"proxy","url":"
 health_check prometheus "$uid" any
 uid=$(create_ds '{"name":"e2e-pg","type":"grafana-postgresql-datasource","access":"proxy","url":"localhost:5432","user":"e2e","jsonData":{"database":"e2e","sslmode":"disable"},"secureJsonData":{"password":"e2e"}}')
 health_check postgresql "$uid" any
-uid=$(create_ds '{"name":"e2e-mysql","type":"mysql","access":"proxy","url":"localhost:3306","user":"e2e","jsonData":{"database":"e2e"},"secureJsonData":{"password":"e2e"}}')
-health_check mysql "$uid" any
 uid=$(create_ds '{"name":"e2e-influx","type":"influxdb","access":"proxy","url":"http://localhost:8086","jsonData":{"dbName":"e2e"}}')
 health_check influxdb "$uid" any
 uid=$(create_ds '{"name":"e2e-es","type":"elasticsearch","access":"proxy","url":"http://localhost:9200","jsonData":{"index":"e2e","timeField":"@timestamp"}}')

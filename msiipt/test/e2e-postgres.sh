@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # PostgreSQL is the only datasource in use: run the rebuilt PostgreSQL plugin against a real
-# PostgreSQL server across the 12.2.9 → 13.4.0-fix upgrade, on an internal network with no internet.
-# Usage: e2e-postgres.sh [new image, default docker.io/msiipt/grafana:13.4.0-fix]
+# PostgreSQL server across the 12.2.9 → 13.4.1-fix upgrade, on an internal network with no internet.
+# Usage: e2e-postgres.sh [new image, default docker.io/msiipt/grafana:13.4.1-fix]
 set -uo pipefail
 P="${PODMAN:-$(command -v podman || echo /opt/podman/bin/podman)}"
 OLD=docker.io/grafana/grafana:12.2.9
-NEW="${1:-docker.io/msiipt/grafana:13.4.0-fix}"
+NEW="${1:-docker.io/msiipt/grafana:13.4.1-fix}"
 NL="${NEW##*:}"
 PGIMG=docker.io/library/postgres:17-alpine
 NET=gf-pg-net
@@ -23,10 +23,13 @@ Q_TABLE='{"from":"now-3h","to":"now","queries":[{"refId":"A","datasource":{"uid"
 q() { C -X POST "$B/api/ds/query" -d "$(echo "$1" | sed "s/UID/$2/")"; }
 
 cleanup; $P volume rm -f "$VOL" >/dev/null 2>&1; $P network rm -f "$NET" >/dev/null 2>&1
-$P network create --internal "$NET" >/dev/null && $P volume create "$VOL" >/dev/null
+# A bridge name of its own: podman keeps "forwarding = 0" for the interface of an internal network, and a later
+# network that gets the same podmanN name would then be unreachable from the host.
+$P network create --internal --interface-name "$NET" "$NET" >/dev/null && $P volume create "$VOL" >/dev/null
 $P run -d --name gf-pg-db --network "$NET" -e POSTGRES_USER=grafana_ro -e POSTGRES_PASSWORD='pg-Secret-123' -e POSTGRES_DB=metrics "$PGIMG" >/dev/null
 $P run -d --name gf-pg-cli --network "$NET" localhost/e2e-tools:latest sleep infinity >/dev/null
-for i in $(seq 1 60); do $P exec gf-pg-db pg_isready -U grafana_ro -d metrics >/dev/null 2>&1 && break; sleep 2; done
+# Over TCP: while the image prepares the database, a temporary server already answers on the socket.
+for i in $(seq 1 60); do $P exec gf-pg-db pg_isready -h 127.0.0.1 -U grafana_ro -d metrics >/dev/null 2>&1 && break; sleep 2; done
 $P exec gf-pg-db psql -U grafana_ro -d metrics -q -v ON_ERROR_STOP=1 -c "CREATE TABLE cpu(ts timestamptz NOT NULL, host text, value double precision); INSERT INTO cpu SELECT now() - (i||' minutes')::interval, 'srv'||(i%3), 50+20*sin(i/5.0) FROM generate_series(0,119) i;" >/dev/null
 check "postgres 17 ready with sample data" $? "rows=$($P exec gf-pg-db psql -U grafana_ro -d metrics -tAc 'select count(*) from cpu')"
 

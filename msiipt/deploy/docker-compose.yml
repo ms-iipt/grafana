@@ -1,4 +1,4 @@
-# Grafana 13.4.0 (msiipt/grafana:13.4.0-fix) — rootless podman / RHEL 8.10
+# Grafana 13.4.1 (msiipt/grafana:13.4.1-fix) — rootless podman / RHEL 8.10
 # Replaces the 12.2.9 file in the same directory: same container, port and data volume, so the data is kept.
 # Access:   http://<server-ip>:8080   (existing users and passwords unchanged; a brand-new volume starts with admin / admin)
 # Run:      podman compose up -d   |   logs: podman logs -f grafana   |   stop: podman compose down
@@ -6,15 +6,18 @@
 #           sudo firewall-cmd --permanent --add-port=8080/tcp && sudo firewall-cmd --reload
 # Reboot survival: loginctl enable-linger "$(id -un)"; systemctl --user enable podman-restart.service
 # Image:    air-gapped server can't pull → carry it in as a file (copy the .sha256 along to verify it):
-#           sha256sum -c grafana-13.4.0-fix.tar.gz.sha256 && podman load -i grafana-13.4.0-fix.tar.gz
+#           sha256sum -c grafana-13.4.1-fix.tar.gz.sha256 && podman load -i grafana-13.4.1-fix.tar.gz
 #
-# No environment block: the image itself turns off everything that reaches the internet (plugin downloads and
-# update checks, usage stats, news feed, gravatar, external snapshots, Migrate to Grafana Cloud), sets the CSP
-# without external hosts, and hides the help menu and Shared dashboards. To list the baked values:
-#   podman image inspect docker.io/msiipt/grafana:13.4.0-fix --format '{{range .Config.Env}}{{println .}}{{end}}'
-# Anything under environment: overrides the image, e.g.
-#   GF_SERVER_ROOT_URL: http://<server-ip>:8080/   # if alert/email links must use the server IP
-#   GF_PUBLIC_DASHBOARDS_ENABLED: "true"            # allow login-free dashboard links (e.g. wall TV)
+# It runs without an environment block: the image itself turns off everything that reaches the internet (plugin
+# downloads and update checks, usage stats, news feed, gravatar, external snapshots, Migrate to Grafana Cloud), sets
+# the CSP without external hosts, and hides the help menu and Shared dashboards. To list the baked values:
+#   podman image inspect docker.io/msiipt/grafana:13.4.1-fix --format '{{range .Config.Env}}{{println .}}{{end}}'
+# The optional settings are in the environment block below, commented out.
+#
+# Dashboards: four come with the image, in the folder "기본 대시보드", next to the ones already there: servers, PostgreSQL,
+#   JSON columns and Redis. The first three use the PostgreSQL datasources set up in Grafana, Redis needs its address
+#   below. They can be changed and saved like any other; the files in dashboards/ are the same four, for importing one again.
+#   GUIDE.md explains them, and how to show logs kept in PostgreSQL, send alerts to Mattermost and use the plugins.
 #
 # Upgrade from 12.2.9 (one-way: 13.x migrates the database on first start, so back up first):
 #   podman compose down
@@ -27,20 +30,33 @@
 #   podman volume import grafana_grafana-data grafana-data-12.2.9.tar
 #   (put the 12.2.9 docker-compose.yml back) && podman compose up -d
 #
-# Plugins: 19 are bundled in the image. A plugin copied into the volume's plugins/ directory also loads,
+# Plugins: 23 are bundled in the image. A plugin copied into the volume's plugins/ directory also loads,
 #   and takes precedence over a bundled plugin with the same ID.
 # Distroless image: no shell, so `podman exec -it grafana sh` fails; run the grafana binary directly, e.g.
 #   podman exec grafana grafana cli admin reset-admin-password '<new-password>'
 
 services:
   grafana:
-    image: docker.io/msiipt/grafana:13.4.0-fix # fully qualified (RHEL short-name resolution)
+    image: docker.io/msiipt/grafana:13.4.1-fix # fully qualified (RHEL short-name resolution)
     container_name: grafana
     restart: always
     ports:
       - "0.0.0.0:8080:3000" # all interfaces → reachable by IP from other hosts (Grafana listens on 3000 inside)
     volumes:
       - grafana-data:/var/lib/grafana
+    # Optional. Remove the "# " in front of environment: and of the lines to use, then run podman compose up -d again.
+    # environment:
+    #   GF_SERVER_ROOT_URL: http://<server-ip>:8080/   # address used in the links of alert messages
+    #   GF_PUBLIC_DASHBOARDS_ENABLED: "true"            # allow login-free dashboard links (e.g. wall TV)
+    #   # Redis dashboard, a single server. Leave the password out if there is none; write a $ in it as $$.
+    #   REDIS_URL: redis://<redis-ip>:6379
+    #   REDIS_PASSWORD: '<password>'
+    #   # Redis dashboard, with Sentinel (instead of the two lines above): the addresses of the Sentinels
+    #   REDIS_CLIENT: sentinel
+    #   REDIS_URL: <ip-1>:26379,<ip-2>:26379,<ip-3>:26379
+    #   REDIS_SENTINEL_NAME: mymaster
+    #   REDIS_PASSWORD: '<password>'
+    #   REDIS_SENTINEL_PASSWORD: '<password>'          # only if the Sentinels ask for one themselves
 
 volumes:
   grafana-data:

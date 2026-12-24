@@ -4,7 +4,8 @@
 #      scripts/download-catalog-plugins.sh checks each download against the catalog's sha256.
 #   2. For each plugin with a rebuild_repo, fetches that upstream release commit, applies
 #      patches/<repo>.patch and builds the linux/amd64 backend with the patched Go toolchain. The patches
-#      bump golang.org/x/net and related modules; Redis also needs a newer plugin SDK and two API fixes.
+#      bump golang.org/x/net and related modules. The Redis one also moves to a newer plugin SDK and makes
+#      live panels show an outage instead of the last known values.
 #   3. Swaps that backend into the official package and deletes MANIFEST.txt. The signature no longer
 #      matches the files, and Grafana loads these plugins only because the image allow-lists them.
 # Usage: msiipt/build/plugins.sh [output dir, default data/plugins-bundled]
@@ -16,7 +17,7 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 OUT="${1:-$ROOT/data/plugins-bundled}"
 # Outside the repo, so plugin sources and downloads never reach git or the image build context.
 WORK="${WORK:-${TMPDIR:-/tmp}/msiipt-work/plugins}"
-GRAFANA_VERSION="${GRAFANA_VERSION:-13.4.0}"
+GRAFANA_VERSION="${GRAFANA_VERSION:-13.4.1}"
 MANIFEST="$ROOT/msiipt/plugins.tsv"
 # -trimpath keeps this machine's paths, and the user name in them, out of the binaries; the plugin
 # SDK's build step does not set it.

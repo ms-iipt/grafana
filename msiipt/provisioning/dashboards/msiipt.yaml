@@ -1,0 +1,13 @@
+# The dashboards that come with the image. They can be edited and saved in Grafana; a changed file in a newer
+# image replaces such edits.
+apiVersion: 1
+providers:
+  - name: msiipt
+    folder: 기본 대시보드
+    folderUid: msiipt
+    type: file
+    allowUiUpdates: true
+    # The files only change with the image.
+    updateIntervalSeconds: 86400
+    options:
+      path: /etc/grafana/provisioning/dashboards/msiipt
