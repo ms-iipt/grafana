@@ -40,7 +40,7 @@ type Service struct {
 	pluginStore           pluginstore.Store
 	pluginContextProvider *plugincontext.Provider
 	pluginClient          plugins.Client
-	pluginRepo            repo.Service
+	pluginRepo            checks.PluginInfoGetter
 	pluginErrorResolver   plugins.ErrorResolver
 	updateChecker         pluginchecker.PluginUpdateChecker
 	pluginPreinstall      pluginchecker.Preinstall
@@ -57,12 +57,16 @@ func ProvideService(datasourceSvc datasources.DataSourceService, pluginStore plu
 	provisionedPlugins provisionedplugins.Manager, ssoSettingsSvc ssosettings.Service, cfg *setting.Cfg,
 	pluginErrorResolver plugins.ErrorResolver,
 ) *Service {
+	var pluginCatalog checks.PluginInfoGetter = pluginRepo
+	if !cfg.CheckForPluginUpdates {
+		pluginCatalog = noPluginCatalog{}
+	}
 	return &Service{
 		datasourceSvc:         datasourceSvc,
 		pluginStore:           pluginStore,
 		pluginContextProvider: pluginContextProvider,
 		pluginClient:          pluginClient,
-		pluginRepo:            pluginRepo,
+		pluginRepo:            pluginCatalog,
 		pluginErrorResolver:   pluginErrorResolver,
 		updateChecker:         updateChecker,
 		pluginPreinstall:      pluginPreinstall,
@@ -71,6 +75,15 @@ func ProvideService(datasourceSvc datasources.DataSourceService, pluginStore plu
 		GrafanaVersion:        cfg.BuildVersion,
 		cfg:                   cfg,
 	}
+}
+
+// noPluginCatalog replaces grafana.com when plugin update checks are turned off, which is how instances
+// without internet access run. A failed lookup leaves the plugin check without a status, and the UI then
+// waits for its report forever. An empty answer only skips what needs the catalog.
+type noPluginCatalog struct{}
+
+func (noPluginCatalog) GetPluginsInfo(context.Context, repo.GetPluginsInfoOptions, repo.CompatOpts) ([]repo.PluginInfo, error) {
+	return nil, nil
 }
 
 // checkIDs lists the registered checks, in the order Checks returns them.
