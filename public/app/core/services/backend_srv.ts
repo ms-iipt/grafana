@@ -114,7 +114,8 @@ export class BackendSrv implements BackendService {
 
   private async initGrafanaDeviceID() {
     try {
-      const fp = await FingerprintJS.load();
+      // By default, one page load in a thousand reports to the library's vendor over the internet.
+      const fp = await FingerprintJS.load({ monitoring: false });
       const result = await fp.get();
       this.deviceID = result.visitorId;
     } catch (error) {
